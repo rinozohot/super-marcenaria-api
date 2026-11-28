@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>S-Marc | Móveis Sob Medida & Produção JIT</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-stone-50 text-stone-800 font-sans antialiased">
+
+  <!-- Navbar -->
+  <header class="bg-stone-900 text-white shadow-md sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <span class="bg-amber-600 text-white font-bold px-2.5 py-1 rounded text-sm tracking-wider">S-MARC</span>
+        <h1 class="text-lg font-semibold tracking-tight">Super-Marcenaria</h1>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <!-- Toggle Simulação Visual Clube -->
+        <label class="flex items-center gap-2 text-xs sm:text-sm bg-stone-800 px-3 py-1.5 rounded-full border border-stone-700 cursor-pointer">
+          <input type="checkbox" id="toggle-clube" class="accent-amber-500 w-4 h-4" />
+          <span>Simular <strong class="text-amber-400">Clube (-10%)</strong></span>
+        </label>
+
+        <!-- Área do Usuário Logado / Botão Entrar -->
+        <div id="area-usuario" class="flex items-center gap-2">
+          <button
+            id="btn-abrir-auth"
+            class="bg-stone-800 hover:bg-stone-700 border border-stone-600 text-xs sm:text-sm px-3.5 py-1.5 rounded-full transition"
+          >
+            Entrar / Cadastrar
+          </button>
+        </div>
+
+        <!-- Botão Carrinho -->
+        <button
+          id="btn-abrir-carrinho"
+          class="bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-full flex items-center gap-1.5 transition"
+        >
+          <span>Carrinho</span>
+          <span id="badge-carrinho" class="bg-stone-900 text-amber-400 text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+        </button>
+
+        <span id="status-api" class="text-xs px-2.5 py-1 rounded-full bg-stone-700 text-stone-300">
+          Conectando API...
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero Banner -->
+  <section class="bg-gradient-to-r from-stone-900 via-stone-800 to-amber-950 text-white py-12 px-4">
+    <div class="max-w-6xl mx-auto">
+      <span class="text-amber-400 text-xs font-bold uppercase tracking-widest">Marcenaria Digital Just-in-Time</span>
+      <h2 class="text-3xl md:text-4xl font-bold mt-2">Móveis planejados no centímetro exato do seu espaço.</h2>
+      <p class="text-stone-300 mt-3 max-w-2xl text-sm md:text-base">
+        Configure as dimensões em tempo real, adicione ao carrinho integrado ao PostgreSQL e simule a aprovação instantânea via PIX / Webhook.
+      </p>
+    </div>
+  </section>
+
+  <!-- Filtros e Catálogo -->
+  <main class="max-w-6xl mx-auto px-4 py-10">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+      <div>
+        <h3 class="text-xl font-bold text-stone-900">Catálogo Paramétrico</h3>
+        <p class="text-sm text-stone-500">Dados carregados diretamente do PostgreSQL via FastAPI</p>
+      </div>
+
+      <div class="flex gap-2">
+        <input
+          type="text"
+          id="filtro-material"
+          placeholder="Buscar por nome ou material (ex: Armário, MDF)..."
+          class="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white w-64 focus:outline-none focus:border-amber-600"
+        />
+        <button
+          id="btn-filtrar"
+          class="bg-stone-900 hover:bg-stone-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition"
+        >
+          Buscar
+        </button>
+      </div>
+    </div>
+
+    <!-- Grid de Produtos -->
+    <div id="grid-produtos" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+  </main>
+
+  <!-- MODAL 1: LOGIN E CADASTRO -->
+  <div id="modal-auth" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
+      <div class="flex justify-between items-center border-b pb-3">
+        <h3 class="text-lg font-bold text-stone-900">Conta Cliente S-Marc</h3>
+        <button id="fechar-auth" class="text-stone-400 hover:text-stone-700 text-xl font-bold">&times;</button>
+      </div>
+
+      <!-- Abas Login / Cadastro -->
+      <div class="flex gap-2 mt-4 bg-stone-100 p-1 rounded-xl">
+        <button id="tab-login" class="flex-1 py-1.5 text-sm font-semibold rounded-lg bg-white shadow text-stone-900">Entrar</button>
+        <button id="tab-cadastro" class="flex-1 py-1.5 text-sm font-semibold rounded-lg text-stone-500">Criar Conta</button>
+      </div>
+
+      <!-- Form Login -->
+      <form id="form-login" class="mt-4 space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-stone-600">E-mail</label>
+          <input type="email" id="login-email" required placeholder="seu@email.com" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-stone-600">Senha</label>
+          <input type="password" id="login-senha" required placeholder="••••••••" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+        </div>
+        <button type="submit" class="w-full bg-stone-900 hover:bg-stone-800 text-white font-semibold py-2.5 rounded-xl text-sm transition">
+          Entrar na Conta
+        </button>
+      </form>
+
+      <!-- Form Cadastro -->
+      <form id="form-cadastro" class="mt-4 space-y-2.5 hidden">
+        <input type="text" id="cad-nome" required placeholder="Nome completo" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        <input type="text" id="cad-cpf" required placeholder="CPF (ex: 123.456.789-00)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        <input type="email" id="cad-email" required placeholder="E-mail" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        <input type="password" id="cad-senha" required placeholder="Senha" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        <input type="text" id="cad-telefone" placeholder="Telefone / WhatsApp" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        <input type="text" id="cad-endereco" placeholder="Endereço (Alto Paraná - PR)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        <button type="submit" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-semibold py-2.5 rounded-xl text-sm transition">
+          Cadastrar e Entrar
+        </button>
+      </form>
+      <p id="auth-msg" class="text-xs text-center mt-3 text-red-600"></p>
+    </div>
+  </div>
+
+  <!-- MODAL 2: CARRINHO, CHECKOUT & SIMULADOR MERCADO PAGO -->
+  <div id="modal-carrinho" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b pb-3">
+        <h3 class="text-lg font-bold text-stone-900">Carrinho & Checkout JIT</h3>
+        <button id="fechar-carrinho" class="text-stone-400 hover:text-stone-700 text-xl font-bold">&times;</button>
+      </div>
+
+      <!-- Etapa A: Resumo e Checkout -->
+      <div id="etapa-checkout" class="mt-4">
+        <div id="lista-itens-carrinho" class="space-y-2 text-sm border-b pb-4">
+          <p class="text-stone-500">Seu carrinho está vazio.</p>
+        </div>
+
+        <div id="form-checkout-box" class="mt-4 space-y-3 hidden">
+          <div class="flex justify-between text-sm font-semibold">
+            <span>Subtotal dos móveis:</span>
+            <span id="carrinho-subtotal" class="text-stone-900">R$ 0,00</span>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-stone-600 uppercase">Cidade de Entrega (Regra RN07)</label>
+            <select id="checkout-cidade" class="w-full border rounded-lg px-3 py-2 text-sm mt-1 bg-stone-50">
+              <option value="Alto Paraná">Alto Paraná - PR (Frete Regional: R$ 50,00)</option>
+              <option value="Paranavaí">Paranavaí / Outras Cidades (Frete: R$ 120,00)</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-stone-600 uppercase">Forma de Pagamento</label>
+            <select id="checkout-pagamento" class="w-full border rounded-lg px-3 py-2 text-sm mt-1 bg-stone-50">
+              <option value="PIX">PIX Instantâneo (Liberação Imediata JIT)</option>
+              <option value="CARTAO">Cartão de Crédito</option>
+            </select>
+          </div>
+
+          <button
+            id="btn-gerar-pagamento"
+            class="w-full bg-sky-500 hover:bg-sky-600 text-white font-bold py-3 rounded-xl text-sm shadow transition"
+          >
+            Gerar Pagamento (Simulador Mercado Pago)
+          </button>
+        </div>
+      </div>
+
+      <!-- Etapa B: Simulador Gateway Mercado Pago (PIX + Webhook) -->
+      <div id="etapa-gateway" class="mt-4 hidden">
+        <div class="bg-sky-50 border border-sky-200 rounded-2xl p-5 text-center">
+          <div class="inline-flex items-center gap-2 bg-sky-500 text-white text-xs font-bold px-3 py-1 rounded-full mb-3">
+            <span>SANDBOX GATEWAY • MERCADO PAGO</span>
+          </div>
+
+          <h4 class="text-base font-bold text-stone-900">Aguardando Pagamento PIX</h4>
+          <p class="text-xs text-stone-500 mt-1">Transação: <strong id="gw-tx-id" class="text-stone-800"></strong></p>
+          <p class="text-2xl font-extrabold text-sky-700 my-3" id="gw-valor-total">R$ 0,00</p>
+
+          <!-- QR Code Visual Simulado -->
+          <div class="bg-white p-3 rounded-xl border border-stone-200 inline-block mx-auto shadow-sm">
+            <img id="gw-qr-img" src="" alt="QR Code PIX" class="w-40 h-40 mx-auto" />
+          </div>
+
+          <div class="mt-3 text-left">
+            <label class="block text-[11px] font-semibold text-stone-500 uppercase">PIX Copia e Cola</label>
+            <input
+              type="text"
+              id="gw-copia-cola"
+              readonly
+              class="w-full bg-white border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs text-stone-600 mt-1"
+            />
+          </div>
+
+          <button
+            id="btn-simular-webhook"
+            class="mt-5 w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow-md transition"
+          >
+            ✔ Simular Aprovação do Pagamento (Disparar Webhook)
+          </button>
+        </div>
+      </div>
+
+      <!-- Etapa C: Pedido Aprovado na Fábrica -->
+      <div id="etapa-sucesso" class="mt-4 hidden text-center py-4">
+        <div class="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center text-2xl font-bold mx-auto">
+          ✓
+        </div>
+        <h4 class="text-lg font-bold text-stone-900 mt-3">Pagamento Aprovado via Webhook!</h4>
+        <p id="sucesso-msg" class="text-sm text-stone-600 mt-1"></p>
+        <button
+          id="btn-novo-pedido"
+          class="mt-5 bg-stone-900 text-white text-sm font-semibold px-5 py-2.5 rounded-xl"
+        >
+          Voltar ao Catálogo
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 from uuid import UUID
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -34,13 +35,21 @@ def cadastrar_produto(dados: ProdutoCreate, db: Session = Depends(get_db)):
 
 @router.get("/produtos", response_model=List[ProdutoResponse])
 def listar_produtos(
+    busca: Optional[str] = None,
     material: Optional[str] = None,
     marcenaria_id: Optional[UUID] = None,
     db: Session = Depends(get_db)
 ):
     query = db.query(Produto)
-    if material:
-        query = query.filter(Produto.material_base.ilike(f"%{material}%"))
+    termo = busca or material
+    if termo:
+        query = query.filter(
+            or_(
+                Produto.nome.ilike(f"%{termo}%"),
+                Produto.material_base.ilike(f"%{termo}%"),
+                Produto.descricao.ilike(f"%{termo}%")
+            )
+        )
     if marcenaria_id:
         query = query.filter(Produto.marcenaria_id == marcenaria_id)
     return query.all()
