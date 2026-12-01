@@ -19,7 +19,7 @@ class MarcenariaResponse(MarcenariaCreate):
     class Config:
         from_attributes = True
 
-# --- PRODUTO ---
+# --- PRODUTO E CURTIDAS (RN10) ---
 class ProdutoCreate(BaseModel):
     marcenaria_id: UUID
     nome: str
@@ -37,6 +37,15 @@ class ProdutoResponse(ProdutoCreate):
 
     class Config:
         from_attributes = True
+
+class CurtirProdutoRequest(BaseModel):
+    usuario_id: UUID
+
+class CurtidaResponse(BaseModel):
+    produto_id: UUID
+    curtidas: int
+    curtido_pelo_usuario: bool
+    mensagem: str
 
 # --- PEDIDO E CHECKOUT ---
 class AdicionarItemRequest(BaseModel):
@@ -56,31 +65,6 @@ class CheckoutRequest(BaseModel):
 class AtualizarStatusJITRequest(BaseModel):
     novo_status: StatusPedidoJIT
 
-# --- USUÁRIOS E CLUBE S-MARC ---
-class UsuarioCreate(BaseModel):
-    nome: str
-    cpf: str
-    email: str
-    senha: str
-    telefone: str
-    endereco: str
-
-class UsuarioResponse(BaseModel):
-    id: UUID
-    nome: str
-    email: str
-    perfil: str
-
-    class Config:
-        from_attributes = True
-
-class LoginRequest(BaseModel):
-    email: str
-    senha: str
-
-class AssinarClubeRequest(BaseModel):
-    tipo_plano: str = "MENSAL_PRO"
-    valor_mensal: Decimal = Decimal("49.90")
 # --- USUÁRIOS E CLUBE S-MARC ---
 class UsuarioCreate(BaseModel):
     nome: str

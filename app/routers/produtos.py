@@ -5,8 +5,12 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Marcenaria, Produto
-from app.schemas import MarcenariaCreate, MarcenariaResponse, ProdutoCreate, ProdutoResponse
+from app.models import Marcenaria, Produto, Usuario, CurtidaProduto
+from app.schemas import (
+    MarcenariaCreate, MarcenariaResponse,
+    ProdutoCreate, ProdutoResponse,
+    CurtirProdutoRequest, CurtidaResponse
+)
 
 router = APIRouter(prefix="/catalogo", tags=["Catálogo e Marcenarias"])
 
@@ -54,12 +58,47 @@ def listar_produtos(
         query = query.filter(Produto.marcenaria_id == marcenaria_id)
     return query.all()
 
-@router.post("/produtos/{produto_id}/curtir")
-def curtir_produto(produto_id: UUID, db: Session = Depends(get_db)):
+@router.get("/curtidas/{usuario_id}", response_model=List[UUID])
+def listar_produtos_curtidos_usuario(usuario_id: UUID, db: Session = Depends(get_db)):
+    curtidas = db.query(CurtidaProduto.produto_id).filter(CurtidaProduto.usuario_id == usuario_id).all()
+    return [c.produto_id for c in curtidas]
+
+@router.post("/produtos/{produto_id}/curtir", response_model=CurtidaResponse)
+def curtir_ou_descurtir_produto(produto_id: UUID, dados: CurtirProdutoRequest, db: Session = Depends(get_db)):
     produto = db.query(Produto).filter(Produto.id == produto_id).first()
     if not produto:
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
-    
-    produto.curtidas += 1
+
+    usuario = db.query(Usuario).filter(Usuario.id == dados.usuario_id).first()
+    if not usuario:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado. Faça login para curtir.")
+
+    curtida_existente = db.query(CurtidaProduto).filter(
+        CurtidaProduto.usuario_id == dados.usuario_id,
+        CurtidaProduto.produto_id == produto_id
+    ).first()
+
+    if curtida_existente:
+        # Remove a curtida (toggle) e decrementa contador
+        db.delete(curtida_existente)
+        produto.curtidas = max(0, (produto.curtidas or 0) - 1)
+        db.commit()
+        return {
+            "produto_id": produto.id,
+            "curtidas": produto.curtidas,
+            "curtido_pelo_usuario": False,
+            "mensagem": "Curtida removida."
+        }
+
+    # Registra a curtida única (RN10)
+    nova_curtida = CurtidaProduto(usuario_id=dados.usuario_id, produto_id=produto_id)
+    db.add(nova_curtida)
+    produto.curtidas = (produto.curtidas or 0) + 1
     db.commit()
-    return {"produto_id": produto.id, "curtidas": produto.curtidas}
+
+    return {
+        "produto_id": produto.id,
+        "curtidas": produto.curtidas,
+        "curtido_pelo_usuario": True,
+        "mensagem": "Produto curtido com sucesso!"
+    }

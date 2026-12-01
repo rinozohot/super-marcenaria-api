@@ -3,10 +3,11 @@ import uuid
 from datetime import datetime
 from sqlalchemy import (
     Column, String, Integer, Numeric, Boolean,
-    DateTime, Date, ForeignKey, Enum, Text
+    DateTime, Date, ForeignKey, Enum, Text, UniqueConstraint
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
 from app.database import Base
 
 class PerfilUsuario(str, enum.Enum):
@@ -153,3 +154,18 @@ class Notificacao(Base):
     mensagem = Column(Text, nullable=False)
     enviada = Column(Boolean, default=False)
     criado_em = Column(DateTime, default=datetime.utcnow)
+
+class CurtidaProduto(Base):
+    __tablename__ = "curtidas_produto"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    usuario_id = Column(UUID(as_uuid=True), ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False)
+    produto_id = Column(UUID(as_uuid=True), ForeignKey("produtos.id", ondelete="CASCADE"), nullable=False)
+    criado_em = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("usuario_id", "produto_id", name="uq_usuario_produto_curtida"),
+    )
+
+    usuario = relationship("Usuario")
+    produto = relationship("Produto")

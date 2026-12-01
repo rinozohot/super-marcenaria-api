@@ -12,6 +12,7 @@ let usuarioLogado = JSON.parse(localStorage.getItem("smarc_usuario") || "null");
 let pedidoAtualId = null;
 let gatewayTxAtual = null;
 let itensVisuaisCarrinho = [];
+let produtosCurtidosUsuario = new Set();
 
 // ========================
 // 1. STATUS API E USUÁRIO
@@ -26,6 +27,22 @@ async function verificarApi() {
   } catch {
     statusApi.textContent = "API Offline (ligue o Uvicorn)";
     statusApi.className = "text-xs px-2.5 py-1 rounded-full bg-red-900/60 text-red-300 border border-red-700";
+  }
+}
+
+async function carregarCurtidasUsuario() {
+  if (!usuarioLogado) {
+    produtosCurtidosUsuario.clear();
+    return;
+  }
+  try {
+    const res = await fetch(`${API_URL}/catalogo/curtidas/${usuarioLogado.usuario_id}`);
+    if (res.ok) {
+      const ids = await res.json();
+      produtosCurtidosUsuario = new Set(ids);
+    }
+  } catch (e) {
+    console.error("Erro ao carregar curtidas:", e);
   }
 }
 
@@ -44,8 +61,10 @@ function atualizarHeaderUsuario() {
       usuarioLogado = null;
       pedidoAtualId = null;
       itensVisuaisCarrinho = [];
+      produtosCurtidosUsuario.clear();
       document.getElementById("badge-carrinho").textContent = "0";
       atualizarHeaderUsuario();
+      renderizarProdutos();
     });
     document.getElementById("btn-assinar-clube").addEventListener("click", ativarClubeReal);
   } else {
@@ -130,6 +149,8 @@ formLogin.addEventListener("submit", async (e) => {
     usuarioLogado = { usuario_id: data.usuario_id, nome: data.nome, token: data.access_token };
     localStorage.setItem("smarc_usuario", JSON.stringify(usuarioLogado));
     atualizarHeaderUsuario();
+    await carregarCurtidasUsuario();
+    renderizarProdutos();
     fecharModal("modal-auth");
   } else {
     msg.textContent = data.detail || "Falha no login.";
@@ -160,6 +181,8 @@ formCadastro.addEventListener("submit", async (e) => {
     usuarioLogado = { usuario_id: data.id, nome: data.nome };
     localStorage.setItem("smarc_usuario", JSON.stringify(usuarioLogado));
     atualizarHeaderUsuario();
+    await carregarCurtidasUsuario();
+    renderizarProdutos();
     fecharModal("modal-auth");
   } else {
     msg.textContent = data.detail || "Erro ao cadastrar.";
@@ -188,6 +211,7 @@ async function carregarProdutos(termo = "") {
     const res = await fetch(url);
     if (!res.ok) throw new Error("Erro ao buscar catálogo");
     produtosCache = await res.json();
+    await carregarCurtidasUsuario();
     renderizarProdutos();
   } catch {
     gridProdutos.innerHTML = `<div class="col-span-full bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl text-sm">Erro ao conectar na API em ${API_URL}.</div>`;
@@ -208,6 +232,11 @@ function renderizarProdutos() {
     const larguraInicial = Math.round((min + max) / 2);
     const opcoesMaterial = [prod.material_base, ...(prod.materiais_opcionais || [])];
 
+    const jaCurtiu = produtosCurtidosUsuario.has(prod.id);
+    const classeCurtida = jaCurtiu
+      ? "bg-rose-50 text-rose-600 border-rose-300 font-semibold"
+      : "text-stone-500 hover:text-rose-600 border-stone-200";
+
     const card = document.createElement("article");
     card.className = "bg-white border border-stone-200 rounded-2xl p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between";
 
@@ -217,7 +246,7 @@ function renderizarProdutos() {
           <span class="text-xs font-medium bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full">
             Prazo JIT: ${prod.prazo_entrega_dias} dias
           </span>
-          <button class="btn-curtir text-xs flex items-center gap-1 text-stone-500 hover:text-rose-600 transition border border-stone-200 px-2.5 py-1 rounded-full">
+          <button class="btn-curtir text-xs flex items-center gap-1 transition border px-2.5 py-1 rounded-full ${classeCurtida}">
             ♥ <span class="contador-likes">${prod.curtidas}</span>
           </button>
         </div>
@@ -268,11 +297,26 @@ function renderizarProdutos() {
     });
 
     card.querySelector(".btn-curtir").addEventListener("click", async () => {
-      const res = await fetch(`${API_URL}/catalogo/produtos/${prod.id}/curtir`, { method: "POST" });
+      if (!usuarioLogado) {
+        abrirModal("modal-auth");
+        return;
+      }
+
+      const res = await fetch(`${API_URL}/catalogo/produtos/${prod.id}/curtir`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ usuario_id: usuarioLogado.usuario_id })
+      });
+
       if (res.ok) {
         const data = await res.json();
         prod.curtidas = data.curtidas;
-        card.querySelector(".contador-likes").textContent = data.curtidas;
+        if (data.curtido_pelo_usuario) {
+          produtosCurtidosUsuario.add(prod.id);
+        } else {
+          produtosCurtidosUsuario.delete(prod.id);
+        }
+        renderizarProdutos();
       }
     });
 
