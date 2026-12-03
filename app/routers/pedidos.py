@@ -2,7 +2,7 @@ import uuid
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-
+from app.auth import exigir_marceneiro
 from app.database import get_db
 from app.models import (
     Produto, Pedido, ItemPedido, Pagamento, Usuario,
@@ -113,6 +113,44 @@ def avancar_status_producao(pedido_id: uuid.UUID, dados: AtualizarStatusJITReque
     pedido = db.query(Pedido).filter(Pedido.id == pedido_id).first()
     if not pedido:
         raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+
+    # RN02: Bloqueia entrada na fábrica se não estiver pago
+    if pedido.status_jit in [StatusPedidoJIT.CARRINHO, StatusPedidoJIT.AGUARDANDO_PAGAMENTO]:
+        raise HTTPException(
+            status_code=403,
+            detail="Regra RN02: O pedido precisa ter o pagamento aprovado antes de entrar em produção."
+        )
+
+    pedido.status_jit = dados.novo_status
+    db.commit()
+    return {"pedido_id": pedido.id, "novo_status_jit": pedido.status_jit}
+
+@router.get("/marcenaria/meus-pedidos")
+def listar_pedidos_da_marcenaria(
+    db: Session = Depends(get_db),
+    marceneiro: Usuario = Depends(exigir_marceneiro)
+):
+    # Isolamento Multi-Tenant: cada marcenaria vê apenas seus próprios pedidos (excluindo carrinhos abertos)
+    pedidos = db.query(Pedido).filter(
+        Pedido.marcenaria_id == marceneiro.marcenaria_id,
+        Pedido.status_jit != StatusPedidoJIT.CARRINHO
+    ).all()
+    return pedidos
+
+@router.patch("/{pedido_id}/status-jit")
+def avancar_status_producao(
+    pedido_id: uuid.UUID,
+    dados: AtualizarStatusJITRequest,
+    db: Session = Depends(get_db),
+    marceneiro: Usuario = Depends(exigir_marceneiro)
+):
+    pedido = db.query(Pedido).filter(Pedido.id == pedido_id).first()
+    if not pedido:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+
+    # Isolamento Multi-Tenant: impede que Marcenaria A altere pedido da Marcenaria B
+    if pedido.marcenaria_id != marceneiro.marcenaria_id:
+        raise HTTPException(status_code=403, detail="Acesso negado: este pedido pertence a outra marcenaria.")
 
     # RN02: Bloqueia entrada na fábrica se não estiver pago
     if pedido.status_jit in [StatusPedidoJIT.CARRINHO, StatusPedidoJIT.AGUARDANDO_PAGAMENTO]:

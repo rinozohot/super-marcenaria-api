@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Marcenaria, Produto, Usuario, CurtidaProduto
+from app.auth import exigir_marceneiro
 from app.schemas import (
     MarcenariaCreate, MarcenariaResponse,
-    ProdutoCreate, ProdutoResponse,
+    ProdutoCreate, ProdutoUpdate, ProdutoResponse,
     CurtirProdutoRequest, CurtidaResponse
 )
 
@@ -23,19 +24,52 @@ def cadastrar_marcenaria(dados: MarcenariaCreate, db: Session = Depends(get_db))
     return nova
 
 @router.post("/produtos", response_model=ProdutoResponse, status_code=201)
-def cadastrar_produto(dados: ProdutoCreate, db: Session = Depends(get_db)):
+def cadastrar_produto(
+    dados: ProdutoCreate,
+    db: Session = Depends(get_db),
+    marceneiro: Usuario = Depends(exigir_marceneiro)
+):
     if dados.medida_max_cm < dados.medida_min_cm:
         raise HTTPException(status_code=400, detail="medida_max_cm deve ser maior ou igual a medida_min_cm.")
-    
-    marcenaria = db.query(Marcenaria).filter(Marcenaria.id == dados.marcenaria_id).first()
-    if not marcenaria:
-        raise HTTPException(status_code=404, detail="Marcenaria não encontrada.")
 
-    novo_produto = Produto(**dados.model_dump())
+    # Isolamento Multi-Tenant: força o produto a pertencer à marcenaria do marceneiro logado
+    if dados.marcenaria_id and dados.marcenaria_id != marceneiro.marcenaria_id:
+        raise HTTPException(status_code=403, detail="Você só pode cadastrar produtos na sua própria marcenaria.")
+
+    payload = dados.model_dump()
+    payload["marcenaria_id"] = marceneiro.marcenaria_id
+
+    novo_produto = Produto(**payload)
     db.add(novo_produto)
     db.commit()
     db.refresh(novo_produto)
     return novo_produto
+
+@router.put("/produtos/{produto_id}", response_model=ProdutoResponse)
+def editar_produto(
+    produto_id: UUID,
+    dados: ProdutoUpdate,
+    db: Session = Depends(get_db),
+    marceneiro: Usuario = Depends(exigir_marceneiro)
+):
+    produto = db.query(Produto).filter(Produto.id == produto_id).first()
+    if not produto:
+        raise HTTPException(status_code=404, detail="Produto não encontrado.")
+
+    # Impede que a Marcenaria A edite produto da Marcenaria B
+    if produto.marcenaria_id != marceneiro.marcenaria_id:
+        raise HTTPException(status_code=403, detail="Acesso negado: este produto pertence a outra marcenaria.")
+
+    campos = dados.model_dump(exclude_unset=True)
+    for campo, valor in campos.items():
+        setattr(produto, campo, valor)
+
+    if produto.medida_max_cm < produto.medida_min_cm:
+        raise HTTPException(status_code=400, detail="medida_max_cm deve ser maior ou igual a medida_min_cm.")
+
+    db.commit()
+    db.refresh(produto)
+    return produto
 
 @router.get("/produtos", response_model=List[ProdutoResponse])
 def listar_produtos(
@@ -79,7 +113,6 @@ def curtir_ou_descurtir_produto(produto_id: UUID, dados: CurtirProdutoRequest, d
     ).first()
 
     if curtida_existente:
-        # Remove a curtida (toggle) e decrementa contador
         db.delete(curtida_existente)
         produto.curtidas = max(0, (produto.curtidas or 0) - 1)
         db.commit()
@@ -90,7 +123,6 @@ def curtir_ou_descurtir_produto(produto_id: UUID, dados: CurtirProdutoRequest, d
             "mensagem": "Curtida removida."
         }
 
-    # Registra a curtida única (RN10)
     nova_curtida = CurtidaProduto(usuario_id=dados.usuario_id, produto_id=produto_id)
     db.add(nova_curtida)
     produto.curtidas = (produto.curtidas or 0) + 1
