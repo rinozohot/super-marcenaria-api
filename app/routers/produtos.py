@@ -1,9 +1,13 @@
 import os
 import uuid
-import httpx
+import shutil
+import asyncio
 from pathlib import Path
 from uuid import UUID
 from typing import List, Optional
+from PIL import Image
+import trimesh
+import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -23,8 +27,98 @@ UPLOAD_DIR = Path("static/uploads/produtos")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 HF_TOKEN = os.getenv("HF_TOKEN", "").strip()
 
-# Modelo .glb público de fallback caso o HF_TOKEN não esteja configurado ou a cota gratuita esgote
-FALLBACK_GLB_URL = "https://modelviewer.dev/shared-assets/models/Astronaut.glb"
+
+def _cor_mdf_por_material(material_base: str) -> list[int]:
+    mat = (material_base or "").lower()
+    if "branco" in mat:
+        return [242, 240, 235, 255]
+    if "preto" in mat or "grafite" in mat:
+        return [52, 54, 58, 255]
+    if "carvalho" in mat or "freijo" in mat or "freijó" in mat or "madeira" in mat:
+        return [176, 132, 88, 255]
+    if "nogueira" in mat or "imbuia" in mat:
+        return [110, 74, 48, 255]
+    return [198, 166, 128, 255]  # Tom padrão MDF amadeirado claro
+
+
+def _gerar_movel_3d_parametrico(produto: Produto, caminhos_imagens: List[Path], destino_glb: Path) -> str:
+    """
+    Constrói um modelo 3D (.glb) nas proporções reais do móvel cadastrado,
+    aplicando a foto principal do produto como textura frontal e a cor do MDF na estrutura.
+    """
+    largura_m = max(0.4, min(3.0, float((produto.medida_min_cm + produto.medida_max_cm) / 2) / 100.0))
+    altura_m = 0.85 if "balc" in produto.nome.lower() or "pia" in produto.nome.lower() else (
+        2.10 if "guarda" in produto.nome.lower() or "roupeiro" in produto.nome.lower() else 0.75
+    )
+    profundidade_m = 0.45 if "aereo" in produto.nome.lower() or "aéreo" in produto.nome.lower() else 0.58
+
+    cena = trimesh.Scene()
+
+    # 1. Corpo principal do móvel (caixa estrutural na cor do MDF escolhido)
+    corpo = trimesh.creation.box(extents=[largura_m, altura_m, profundidade_m])
+    cor_mdf = _cor_mdf_por_material(produto.material_base)
+    corpo.visual.vertex_colors = np.tile(cor_mdf, (len(corpo.vertices), 1))
+    cena.add_geometry(corpo, node_name="estrutura_mdf")
+
+    # 2. Painel frontal texturizado com a foto real enviada pelo marceneiro
+    if caminhos_imagens and caminhos_imagens[0].exists():
+        img = Image.open(caminhos_imagens[0]).convert("RGBA")
+        w, h = largura_m * 0.96, altura_m * 0.96
+        z_frente = (profundidade_m / 2.0) + 0.004
+
+        vertices = np.array([
+            [-w / 2, -h / 2, z_frente],
+            [ w / 2, -h / 2, z_frente],
+            [ w / 2,  h / 2, z_frente],
+            [-w / 2,  h / 2, z_frente],
+        ], dtype=np.float64)
+
+        faces = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64)
+        uv = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], dtype=np.float64)
+
+        material_textura = trimesh.visual.texture.PBRMaterial(
+            baseColorTexture=img,
+            metallicFactor=0.05,
+            roughnessFactor=0.75
+        )
+        painel_frontal = trimesh.Trimesh(
+            vertices=vertices,
+            faces=faces,
+            visual=trimesh.visual.TextureVisuals(uv=uv, material=material_textura)
+        )
+        cena.add_geometry(painel_frontal, node_name="frente_produto")
+
+    cena.export(str(destino_glb), file_type="glb")
+    return f"/static/uploads/produtos/{destino_glb.name}"
+
+
+def _tentar_gerar_via_hf_space(caminhos_imagens: List[Path], destino_glb: Path) -> Optional[str]:
+    """
+    Tenta reconstruir a malha 3D via Hugging Face Space público (gradio_client).
+    """
+    if not HF_TOKEN or not caminhos_imagens:
+        return None
+
+    from gradio_client import Client, handle_file
+
+    # Tenta primeiro o Space do TripoSR (mais rápido para 1 imagem)
+    try:
+        client = Client("stabilityai/TripoSR", token=HF_TOKEN)
+        resultado = client.predict(
+            handle_file(str(caminhos_imagens[0])),
+            True,   # remover fundo automaticamente
+            0.85,   # foreground ratio
+            api_name="/run"
+        )
+        arquivo_glb = resultado[1] if isinstance(resultado, (list, tuple)) and len(resultado) > 1 else resultado
+        if arquivo_glb and os.path.exists(str(arquivo_glb)):
+            shutil.copy(str(arquivo_glb), str(destino_glb))
+            return f"/static/uploads/produtos/{destino_glb.name}"
+    except Exception:
+        pass
+
+    return None
+
 
 @router.post("/marcenarias", response_model=MarcenariaResponse, status_code=201)
 def cadastrar_marcenaria(dados: MarcenariaCreate, db: Session = Depends(get_db)):
@@ -33,6 +127,7 @@ def cadastrar_marcenaria(dados: MarcenariaCreate, db: Session = Depends(get_db))
     db.commit()
     db.refresh(nova)
     return nova
+
 
 @router.post("/produtos", response_model=ProdutoResponse, status_code=201)
 def cadastrar_produto(
@@ -54,6 +149,7 @@ def cadastrar_produto(
     db.commit()
     db.refresh(novo_produto)
     return novo_produto
+
 
 @router.post("/produtos/{produto_id}/imagens", response_model=ProdutoResponse)
 async def upload_imagens_produto(
@@ -87,11 +183,11 @@ async def upload_imagens_produto(
         novas_urls.append(f"/static/uploads/produtos/{nome_unico}")
 
     produto.imagens_urls = imagens_atuais + novas_urls
-    # Invalida cache 3D antigo para regenerar com os novos ângulos na próxima solicitação
     produto.modelo_3d_url = None
     db.commit()
     db.refresh(produto)
     return produto
+
 
 @router.post("/produtos/{produto_id}/gerar-3d")
 async def gerar_ou_obter_modelo_3d(produto_id: UUID, db: Session = Depends(get_db)):
@@ -102,41 +198,28 @@ async def gerar_ou_obter_modelo_3d(produto_id: UUID, db: Session = Depends(get_d
     if not produto.imagens_urls or len(produto.imagens_urls) == 0:
         raise HTTPException(status_code=400, detail="Regra RN03: Este produto precisa ter ao menos 1 imagem para gerar o modelo 3D.")
 
-    # 1. Retorna do cache se já foi gerado anteriormente
-    if produto.modelo_3d_url:
-        return {
-            "produto_id": produto.id,
-            "modelo_3d_url": produto.modelo_3d_url,
-            "origem": "cache",
-            "imagens_analisadas": len(produto.imagens_urls)
-        }
+    # Ignora cache antigo caso tenha sido o astronauta externo
+    if produto.modelo_3d_url and "Astronaut.glb" not in produto.modelo_3d_url:
+        caminho_cache = Path(produto.modelo_3d_url.lstrip("/"))
+        if caminho_cache.exists():
+            return {
+                "produto_id": produto.id,
+                "modelo_3d_url": produto.modelo_3d_url,
+                "origem": "cache",
+                "imagens_analisadas": len(produto.imagens_urls)
+            }
 
-    # 2. Tenta gerar via Hugging Face Inference API se HF_TOKEN estiver configurado no .env
-    modelo_gerado_url = None
-    origem = "demonstracao_fallback"
+    caminhos_imagens = [Path(url.lstrip("/")) for url in produto.imagens_urls if Path(url.lstrip("/")).exists()]
+    destino_glb = UPLOAD_DIR / f"{produto.id}_movel3d.glb"
 
-    if HF_TOKEN:
-        try:
-            primeira_img_path = Path(produto.imagens_urls[0].lstrip("/"))
-            if primeira_img_path.exists():
-                async with httpx.AsyncClient(timeout=45.0) as client:
-                    resp = await client.post(
-                        "https://api-inference.huggingface.co/models/stabilityai/TripoSR",
-                        headers={"Authorization": f"Bearer {HF_TOKEN}"},
-                        content=primeira_img_path.read_bytes()
-                    )
-                    if resp.status_code == 200 and len(resp.content) > 1000:
-                        glb_nome = f"{produto.id}_ia3d.glb"
-                        glb_path = UPLOAD_DIR / glb_nome
-                        glb_path.write_bytes(resp.content)
-                        modelo_gerado_url = f"/static/uploads/produtos/{glb_nome}"
-                        origem = "huggingface_triposr"
-        except Exception:
-            modelo_gerado_url = None
+    # 1. Tenta geração neural via Hugging Face Space (TripoSR)
+    modelo_gerado_url = await asyncio.to_thread(_tentar_gerar_via_hf_space, caminhos_imagens, destino_glb)
+    origem = "huggingface_triposr"
 
-    # 3. Fallback garantido para apresentação sem créditos pagos
+    # 2. Fallback inteligente: gera móvel 3D paramétrico com a foto e dimensões reais do produto
     if not modelo_gerado_url:
-        modelo_gerado_url = FALLBACK_GLB_URL
+        modelo_gerado_url = _gerar_movel_3d_parametrico(produto, caminhos_imagens, destino_glb)
+        origem = "parametrico_texturizado_smarc"
 
     produto.modelo_3d_url = modelo_gerado_url
     db.commit()
@@ -147,6 +230,7 @@ async def gerar_ou_obter_modelo_3d(produto_id: UUID, db: Session = Depends(get_d
         "origem": origem,
         "imagens_analisadas": len(produto.imagens_urls)
     }
+
 
 @router.put("/produtos/{produto_id}", response_model=ProdutoResponse)
 def editar_produto(
@@ -173,6 +257,7 @@ def editar_produto(
     db.refresh(produto)
     return produto
 
+
 @router.get("/produtos", response_model=List[ProdutoResponse])
 def listar_produtos(
     busca: Optional[str] = None,
@@ -194,10 +279,12 @@ def listar_produtos(
         query = query.filter(Produto.marcenaria_id == marcenaria_id)
     return query.all()
 
+
 @router.get("/curtidas/{usuario_id}", response_model=List[UUID])
 def listar_produtos_curtidos_usuario(usuario_id: UUID, db: Session = Depends(get_db)):
     curtidas = db.query(CurtidaProduto.produto_id).filter(CurtidaProduto.usuario_id == usuario_id).all()
     return [c.produto_id for c in curtidas]
+
 
 @router.post("/produtos/{produto_id}/curtir", response_model=CurtidaResponse)
 def curtir_ou_descurtir_produto(produto_id: UUID, dados: CurtirProdutoRequest, db: Session = Depends(get_db)):

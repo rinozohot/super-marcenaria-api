@@ -134,9 +134,6 @@ document.getElementById("fechar-auth").addEventListener("click", () => fecharMod
 document.getElementById("fechar-carrinho").addEventListener("click", () => fecharModal("modal-carrinho"));
 document.getElementById("fechar-marceneiro").addEventListener("click", () => fecharModal("modal-marceneiro"));
 document.getElementById("fechar-3d").addEventListener("click", () => fecharModal("modal-3d"));
-document.getElementById("fechar-auth").addEventListener("click", () => fecharModal("modal-auth"));
-document.getElementById("fechar-carrinho").addEventListener("click", () => fecharModal("modal-carrinho"));
-document.getElementById("fechar-marceneiro").addEventListener("click", () => fecharModal("modal-marceneiro"));
 
 const tabLogin = document.getElementById("tab-login");
 const tabCadastro = document.getElementById("tab-cadastro");
@@ -225,7 +222,6 @@ formCadastro.addEventListener("submit", async (e) => {
   });
   const data = await res.json();
   if (res.ok) {
-    // Faz login automático logo após cadastrar para já obter o token JWT
     const loginRes = await fetch(`${API_URL}/usuarios/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -312,6 +308,20 @@ formProdutoMarc.addEventListener("submit", async (e) => {
   msg.textContent = "";
 
   const editId = document.getElementById("prod-edit-id").value;
+  const arquivosInput = document.getElementById("prod-imagens");
+
+  if (!editId && arquivosInput && arquivosInput.files.length === 0) {
+    msg.className = "text-xs text-center font-semibold text-red-600";
+    msg.textContent = "Regra RN03: Selecione ao menos 1 foto do móvel (máx. 10).";
+    return;
+  }
+
+  if (arquivosInput && arquivosInput.files.length > 10) {
+    msg.className = "text-xs text-center font-semibold text-red-600";
+    msg.textContent = "Regra RN03: Máximo de 10 fotos por produto.";
+    return;
+  }
+
   const opcionaisRaw = document.getElementById("prod-mat-opc").value;
   const opcionais = opcionaisRaw
     ? opcionaisRaw.split(",").map((s) => s.trim()).filter(Boolean)
@@ -340,36 +350,37 @@ formProdutoMarc.addEventListener("submit", async (e) => {
   });
 
   const data = await res.json();
-  if (res.ok) {
-    msg.className = "text-xs text-center font-semibold text-emerald-700";
-    msg.textContent = editId ? "✔ Móvel atualizado com sucesso!" : "✔ Móvel publicado com sucesso!";
-    await carregarProdutos();
-    setTimeout(() => {
-      resetarFormProdutoMarc();
-      alternarAbaMarceneiro("produtos");
-    }, 800);
-  } else {
+  if (!res.ok) {
     msg.className = "text-xs text-center font-semibold text-red-600";
     msg.textContent = data.detail || "Erro ao salvar produto (verifique seu token JWT).";
+    return;
   }
 
-  const arquivosInput = document.getElementById("prod-imagens");
-    if (!editId && arquivosInput.files.length === 0) {
+  if (arquivosInput && arquivosInput.files.length > 0) {
+    const formData = new FormData();
+    for (const file of arquivosInput.files) {
+      formData.append("arquivos", file);
+    }
+    const upImgRes = await fetch(`${API_URL}/catalogo/produtos/${data.id}/imagens`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${usuarioLogado.token}` },
+      body: formData
+    });
+    if (!upImgRes.ok) {
+      const errImg = await upImgRes.json().catch(() => ({}));
       msg.className = "text-xs text-center font-semibold text-red-600";
-      msg.textContent = "Regra RN03: Selecione ao menos 1 foto do móvel (máx. 10).";
+      msg.textContent = errImg.detail || "Móvel criado, mas houve erro ao enviar imagens.";
       return;
     }
-    if (arquivosInput.files.length > 0) {
-      const formData = new FormData();
-      for (const file of arquivosInput.files) {
-        formData.append("arquivos", file);
-      }
-      await fetch(`${API_URL}/catalogo/produtos/${data.id}/imagens`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${usuarioLogado.token}` },
-        body: formData
-      });
-    }
+  }
+
+  msg.className = "text-xs text-center font-semibold text-emerald-700";
+  msg.textContent = editId ? "✔ Móvel atualizado com sucesso!" : "✔ Móvel publicado com sucesso!";
+  await carregarProdutos();
+  setTimeout(() => {
+    resetarFormProdutoMarc();
+    alternarAbaMarceneiro("produtos");
+  }, 800);
 });
 
 async function carregarProdutosDaMinhaMarcenaria() {
@@ -507,7 +518,8 @@ async function carregarProdutos(termo = "") {
     produtosCache = await res.json();
     await carregarCurtidasUsuario();
     renderizarProdutos();
-  } catch {
+  } catch (err) {
+    console.error("Erro em carregarProdutos:", err);
     gridProdutos.innerHTML = `<div class="col-span-full bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl text-sm">Erro ao conectar na API em ${API_URL}.</div>`;
   }
 }
@@ -525,6 +537,11 @@ function renderizarProdutos() {
     const max = Number(prod.medida_max_cm);
     const larguraInicial = Math.round((min + max) / 2);
     const opcoesMaterial = [prod.material_base, ...(prod.materiais_opcionais || [])];
+
+    const fotoPrincipal = prod.imagens_urls && prod.imagens_urls.length > 0
+      ? `${API_URL}${prod.imagens_urls[0]}`
+      : "https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=600&q=80";
+    const qtdFotos = prod.imagens_urls ? prod.imagens_urls.length : 0;
 
     const jaCurtiu = produtosCurtidosUsuario.has(prod.id);
     const classeCurtida = jaCurtiu
@@ -593,15 +610,37 @@ function renderizarProdutos() {
     const labelLargura = card.querySelector(".label-largura");
     const precoDisplay = card.querySelector(".preco-display");
     const selectMaterial = card.querySelector(".select-material");
-    const fotoPrincipal = prod.imagens_urls && prod.imagens_urls.length > 0
-      ? `${API_URL}${prod.imagens_urls[0]}`
-      : "https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=600&q=80";
-    const qtdFotos = prod.imagens_urls ? prod.imagens_urls.length : 0;
 
     slider.addEventListener("input", (e) => {
       const novaLargura = Number(e.target.value);
       labelLargura.textContent = `${novaLargura} cm`;
       precoDisplay.textContent = calcularPreco(prod, novaLargura);
+    });
+
+    card.querySelector(".btn-ver-3d").addEventListener("click", async () => {
+      document.getElementById("titulo-modal-3d").textContent = `${prod.nome} — Visão 3D`;
+      document.getElementById("loading-3d").classList.remove("hidden");
+      document.getElementById("container-viewer-3d").classList.add("hidden");
+      abrirModal("modal-3d");
+
+      const res3d = await fetch(`${API_URL}/catalogo/produtos/${prod.id}/gerar-3d`, { method: "POST" });
+      const data3d = await res3d.json();
+
+      document.getElementById("loading-3d").classList.add("hidden");
+      if (!res3d.ok) {
+        alert(data3d.detail || "Erro ao gerar visualização 3D.");
+        fecharModal("modal-3d");
+        return;
+      }
+
+      const urlFinal = data3d.modelo_3d_url.startsWith("http")
+        ? data3d.modelo_3d_url
+        : `${API_URL}${data3d.modelo_3d_url}`;
+
+      document.getElementById("subtitulo-modal-3d").textContent =
+        `Gerado a partir de ${data3d.imagens_analisadas} foto(s) • Origem: ${data3d.origem}`;
+      document.getElementById("viewer-3d-element").setAttribute("src", urlFinal);
+      document.getElementById("container-viewer-3d").classList.remove("hidden");
     });
 
     card.querySelector(".btn-curtir").addEventListener("click", async () => {
