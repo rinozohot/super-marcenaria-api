@@ -28,26 +28,37 @@ def webhook_confirmacao_pagamento(payload: WebhookPagamentoPayload, db: Session 
         pagamento.status = StatusPagamento.APROVADO
         pagamento.pago_em = datetime.utcnow()
 
-        pedido = db.query(Pedido).filter(Pedido.id == pagamento.pedido_id).first()
-        pedido.status_jit = StatusPedidoJIT.PAGO
+        pedido_principal = db.query(Pedido).filter(Pedido.id == pagamento.pedido_id).first()
 
-        marcenaria = db.query(Marcenaria).filter(Marcenaria.id == pedido.marcenaria_id).first()
+        # Busca todos os sub-pedidos do mesmo grupo_checkout_id (RN11)
+        if pedido_principal.grupo_checkout_id:
+            subpedidos = db.query(Pedido).filter(
+                Pedido.grupo_checkout_id == pedido_principal.grupo_checkout_id
+            ).all()
+        else:
+            subpedidos = [pedido_principal]
 
-        # RF09: Registra notificação automática para a marcenaria iniciar o corte JIT
-        notificacao = Notificacao(
-            pedido_id=pedido.id,
-            canal=CanalNotificacao.WHATSAPP,
-            destinatario=marcenaria.nome_fantasia if marcenaria else "Marcenaria",
-            mensagem=f"NOVO PEDIDO PAGO ({pagamento.gateway_tx_id})! Valor: R$ {pedido.valor_total}. Liberado para produção JIT.",
-            enviada=True
-        )
-        db.add(notificacao)
+        ids_liberados = []
+        for ped in subpedidos:
+            ped.status_jit = StatusPedidoJIT.PAGO
+            ids_liberados.append(str(ped.id))
+
+            marcenaria = db.query(Marcenaria).filter(Marcenaria.id == ped.marcenaria_id).first()
+            notificacao = Notificacao(
+                pedido_id=ped.id,
+                canal=CanalNotificacao.WHATSAPP,
+                destinatario=marcenaria.nome_fantasia if marcenaria else "Marcenaria",
+                mensagem=f"NOVO SUB-PEDIDO PAGO ({pagamento.gateway_tx_id})! Valor: R$ {ped.valor_total}. Liberado para produção JIT.",
+                enviada=True
+            )
+            db.add(notificacao)
+
         db.commit()
 
         return {
-            "mensagem": "Pagamento aprovado via Webhook. Pedido liberado para produção e marcenaria notificada.",
-            "pedido_id": pedido.id,
-            "status_jit": pedido.status_jit
+            "mensagem": f"Pagamento aprovado via Webhook! {len(subpedidos)} sub-pedido(s) liberado(s) para produção JIT.",
+            "subpedidos_liberados": ids_liberados,
+            "status_jit": StatusPedidoJIT.PAGO
         }
 
     return {"mensagem": "Evento ignorado ou já processado."}

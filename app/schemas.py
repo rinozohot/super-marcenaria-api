@@ -19,9 +19,9 @@ class MarcenariaResponse(MarcenariaCreate):
     class Config:
         from_attributes = True
 
-# --- PRODUTO E CURTIDAS (RN10) ---
+# --- PRODUTO E CURTIDAS (RN03, RN10, RF14) ---
 class ProdutoCreate(BaseModel):
-    marcenaria_id: UUID
+    marcenaria_id: Optional[UUID] = None
     nome: str
     descricao: Optional[str] = None
     material_base: str
@@ -30,10 +30,33 @@ class ProdutoCreate(BaseModel):
     medida_max_cm: Decimal = Field(..., gt=0)
     preco_base: Decimal = Field(..., ge=0)
     prazo_entrega_dias: int = Field(..., gt=0)
+    imagens_urls: List[str] = Field(default_factory=list, max_length=10)
 
-class ProdutoResponse(ProdutoCreate):
+class ProdutoUpdate(BaseModel):
+    nome: Optional[str] = None
+    descricao: Optional[str] = None
+    material_base: Optional[str] = None
+    materiais_opcionais: Optional[List[str]] = None
+    medida_min_cm: Optional[Decimal] = Field(default=None, gt=0)
+    medida_max_cm: Optional[Decimal] = Field(default=None, gt=0)
+    preco_base: Optional[Decimal] = Field(default=None, ge=0)
+    prazo_entrega_dias: Optional[int] = Field(default=None, gt=0)
+    imagens_urls: Optional[List[str]] = Field(default=None, max_length=10)
+
+class ProdutoResponse(BaseModel):
     id: UUID
+    marcenaria_id: UUID
+    nome: str
+    descricao: Optional[str] = None
+    material_base: str
+    materiais_opcionais: List[str] = []
+    medida_min_cm: Decimal
+    medida_max_cm: Decimal
+    preco_base: Decimal
+    prazo_entrega_dias: int
     curtidas: int
+    imagens_urls: List[str] = []
+    modelo_3d_url: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -80,7 +103,7 @@ class UsuarioResponse(BaseModel):
     id: UUID
     nome: str
     email: str
-    perfil: str
+    perfil: PerfilUsuario
     marcenaria_id: Optional[UUID] = None
 
     class Config:
@@ -93,40 +116,3 @@ class LoginRequest(BaseModel):
 class AssinarClubeRequest(BaseModel):
     tipo_plano: str = "MENSAL_PRO"
     valor_mensal: Decimal = Decimal("49.90")
-
-class ProdutoCreate(BaseModel):
-    marcenaria_id: Optional[UUID] = None
-    nome: str
-    descricao: Optional[str] = None
-    material_base: str
-    materiais_opcionais: List[str] = []
-    medida_min_cm: Decimal = Field(..., gt=0)
-    medida_max_cm: Decimal = Field(..., gt=0)
-    preco_base: Decimal = Field(..., ge=0)
-    prazo_entrega_dias: int = Field(..., gt=0)
-
-class ProdutoUpdate(BaseModel):
-    nome: Optional[str] = None
-    descricao: Optional[str] = None
-    material_base: Optional[str] = None
-    materiais_opcionais: Optional[List[str]] = None
-    medida_min_cm: Optional[Decimal] = Field(default=None, gt=0)
-    medida_max_cm: Optional[Decimal] = Field(default=None, gt=0)
-    preco_base: Optional[Decimal] = Field(default=None, ge=0)
-    prazo_entrega_dias: Optional[int] = Field(default=None, gt=0)
-
-class ProdutoResponse(BaseModel):
-    id: UUID
-    marcenaria_id: UUID
-    nome: str
-    descricao: Optional[str] = None
-    material_base: str
-    materiais_opcionais: List[str] = []
-    medida_min_cm: Decimal
-    medida_max_cm: Decimal
-    preco_base: Decimal
-    prazo_entrega_dias: int
-    curtidas: int
-
-    class Config:
-        from_attributes = True

@@ -14,6 +14,14 @@ let gatewayTxAtual = null;
 let itensVisuaisCarrinho = [];
 let produtosCurtidosUsuario = new Set();
 
+// Helper para requisições autenticadas com Bearer Token
+function headersAuth() {
+  return {
+    "Content-Type": "application/json",
+    ...(usuarioLogado?.token ? { Authorization: `Bearer ${usuarioLogado.token}` } : {})
+  };
+}
+
 // ========================
 // 1. STATUS API E USUÁRIO
 // ========================
@@ -49,13 +57,21 @@ async function carregarCurtidasUsuario() {
 function atualizarHeaderUsuario() {
   const area = document.getElementById("area-usuario");
   if (usuarioLogado) {
+    const isMarceneiro = usuarioLogado.perfil === "MARCENEIRO";
     area.innerHTML = `
       <span class="text-xs text-stone-300">Olá, <strong class="text-white">${usuarioLogado.nome.split(" ")[0]}</strong></span>
-      <button id="btn-assinar-clube" class="text-xs bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2.5 py-1 rounded-full hover:bg-amber-500/30">
-        Ativar Clube
-      </button>
+      ${
+        isMarceneiro
+          ? `<button id="btn-painel-marceneiro" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1 rounded-full transition">
+               Minha Marcenaria
+             </button>`
+          : `<button id="btn-assinar-clube" class="text-xs bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2.5 py-1 rounded-full hover:bg-amber-500/30">
+               Ativar Clube
+             </button>`
+      }
       <button id="btn-sair" class="text-xs text-stone-400 hover:text-white underline">Sair</button>
     `;
+
     document.getElementById("btn-sair").addEventListener("click", () => {
       localStorage.removeItem("smarc_usuario");
       usuarioLogado = null;
@@ -66,7 +82,12 @@ function atualizarHeaderUsuario() {
       atualizarHeaderUsuario();
       renderizarProdutos();
     });
-    document.getElementById("btn-assinar-clube").addEventListener("click", ativarClubeReal);
+
+    if (isMarceneiro) {
+      document.getElementById("btn-painel-marceneiro").addEventListener("click", abrirPainelMarceneiro);
+    } else {
+      document.getElementById("btn-assinar-clube").addEventListener("click", ativarClubeReal);
+    }
   } else {
     area.innerHTML = `
       <button id="btn-abrir-auth" class="bg-stone-800 hover:bg-stone-700 border border-stone-600 text-xs sm:text-sm px-3.5 py-1.5 rounded-full transition">
@@ -111,11 +132,26 @@ function fecharModal(id) {
 
 document.getElementById("fechar-auth").addEventListener("click", () => fecharModal("modal-auth"));
 document.getElementById("fechar-carrinho").addEventListener("click", () => fecharModal("modal-carrinho"));
+document.getElementById("fechar-marceneiro").addEventListener("click", () => fecharModal("modal-marceneiro"));
+document.getElementById("fechar-3d").addEventListener("click", () => fecharModal("modal-3d"));
+document.getElementById("fechar-auth").addEventListener("click", () => fecharModal("modal-auth"));
+document.getElementById("fechar-carrinho").addEventListener("click", () => fecharModal("modal-carrinho"));
+document.getElementById("fechar-marceneiro").addEventListener("click", () => fecharModal("modal-marceneiro"));
 
 const tabLogin = document.getElementById("tab-login");
 const tabCadastro = document.getElementById("tab-cadastro");
 const formLogin = document.getElementById("form-login");
 const formCadastro = document.getElementById("form-cadastro");
+const selectPerfil = document.getElementById("cad-perfil");
+const boxMarcenariaId = document.getElementById("box-marcenaria-id");
+
+selectPerfil.addEventListener("change", () => {
+  if (selectPerfil.value === "MARCENEIRO") {
+    boxMarcenariaId.classList.remove("hidden");
+  } else {
+    boxMarcenariaId.classList.add("hidden");
+  }
+});
 
 tabLogin.addEventListener("click", () => {
   formLogin.classList.remove("hidden");
@@ -146,7 +182,13 @@ formLogin.addEventListener("submit", async (e) => {
   });
   const data = await res.json();
   if (res.ok) {
-    usuarioLogado = { usuario_id: data.usuario_id, nome: data.nome, token: data.access_token };
+    usuarioLogado = {
+      usuario_id: data.usuario_id,
+      nome: data.nome,
+      perfil: data.perfil || "CLIENTE",
+      marcenaria_id: data.marcenaria_id || null,
+      token: data.access_token
+    };
     localStorage.setItem("smarc_usuario", JSON.stringify(usuarioLogado));
     atualizarHeaderUsuario();
     await carregarCurtidasUsuario();
@@ -162,13 +204,18 @@ formCadastro.addEventListener("submit", async (e) => {
   const msg = document.getElementById("auth-msg");
   msg.textContent = "";
 
+  const perfil = selectPerfil.value;
+  const marcenariaIdVal = document.getElementById("cad-marcenaria-id").value.trim();
+
   const payload = {
     nome: document.getElementById("cad-nome").value,
     cpf: document.getElementById("cad-cpf").value,
     email: document.getElementById("cad-email").value,
     senha: document.getElementById("cad-senha").value,
     telefone: document.getElementById("cad-telefone").value,
-    endereco: document.getElementById("cad-endereco").value
+    endereco: document.getElementById("cad-endereco").value,
+    perfil: perfil,
+    marcenaria_id: perfil === "MARCENEIRO" && marcenariaIdVal ? marcenariaIdVal : null
   };
 
   const res = await fetch(`${API_URL}/usuarios/cadastro`, {
@@ -178,19 +225,266 @@ formCadastro.addEventListener("submit", async (e) => {
   });
   const data = await res.json();
   if (res.ok) {
-    usuarioLogado = { usuario_id: data.id, nome: data.nome };
+    // Faz login automático logo após cadastrar para já obter o token JWT
+    const loginRes = await fetch(`${API_URL}/usuarios/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: payload.email, senha: payload.senha })
+    });
+    const loginData = await loginRes.json();
+
+    usuarioLogado = {
+      usuario_id: data.id,
+      nome: data.nome,
+      perfil: data.perfil || perfil,
+      marcenaria_id: data.marcenaria_id || null,
+      token: loginData.access_token || null
+    };
     localStorage.setItem("smarc_usuario", JSON.stringify(usuarioLogado));
     atualizarHeaderUsuario();
     await carregarCurtidasUsuario();
     renderizarProdutos();
     fecharModal("modal-auth");
   } else {
-    msg.textContent = data.detail || "Erro ao cadastrar.";
+    msg.textContent = Array.isArray(data.detail) ? data.detail[0].msg : (data.detail || "Erro ao cadastrar.");
   }
 });
 
 // ========================
-// 3. CATÁLOGO PARAMÉTRICO
+// 3. PAINEL DO MARCENEIRO (MULTI-TENANT RBAC)
+// ========================
+const tabMarcNovo = document.getElementById("tab-marc-novo");
+const tabMarcProdutos = document.getElementById("tab-marc-produtos");
+const tabMarcPedidos = document.getElementById("tab-marc-pedidos");
+const formProdutoMarc = document.getElementById("form-produto-marc");
+const boxMarcProdutos = document.getElementById("box-marc-produtos");
+const boxMarcPedidos = document.getElementById("box-marc-pedidos");
+
+function alternarAbaMarceneiro(aba) {
+  formProdutoMarc.classList.add("hidden");
+  boxMarcProdutos.classList.add("hidden");
+  boxMarcPedidos.classList.add("hidden");
+
+  [tabMarcNovo, tabMarcProdutos, tabMarcPedidos].forEach((t) => {
+    t.className = "flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-stone-500";
+  });
+
+  if (aba === "novo") {
+    formProdutoMarc.classList.remove("hidden");
+    tabMarcNovo.className = "flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white shadow text-stone-900";
+  } else if (aba === "produtos") {
+    boxMarcProdutos.classList.remove("hidden");
+    tabMarcProdutos.className = "flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white shadow text-stone-900";
+    carregarProdutosDaMinhaMarcenaria();
+  } else if (aba === "pedidos") {
+    boxMarcPedidos.classList.remove("hidden");
+    tabMarcPedidos.className = "flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white shadow text-stone-900";
+    carregarPedidosDaMinhaMarcenaria();
+  }
+}
+
+tabMarcNovo.addEventListener("click", () => alternarAbaMarceneiro("novo"));
+tabMarcProdutos.addEventListener("click", () => alternarAbaMarceneiro("produtos"));
+tabMarcPedidos.addEventListener("click", () => alternarAbaMarceneiro("pedidos"));
+
+function abrirPainelMarceneiro() {
+  if (!usuarioLogado || usuarioLogado.perfil !== "MARCENEIRO") return;
+  document.getElementById("marc-info-id").textContent = `Marcenaria vinculada: ${usuarioLogado.marcenaria_id || "Não vinculada"}`;
+  resetarFormProdutoMarc();
+  alternarAbaMarceneiro("novo");
+  abrirModal("modal-marceneiro");
+}
+
+function resetarFormProdutoMarc() {
+  document.getElementById("prod-edit-id").value = "";
+  document.getElementById("titulo-form-prod").textContent = "Publicar Novo Móvel Paramétrico";
+  document.getElementById("btn-salvar-prod").textContent = "Publicar no Catálogo";
+  document.getElementById("btn-cancelar-edicao").classList.add("hidden");
+  document.getElementById("marc-prod-msg").textContent = "";
+  formProdutoMarc.reset();
+}
+
+document.getElementById("btn-cancelar-edicao").addEventListener("click", resetarFormProdutoMarc);
+
+formProdutoMarc.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("marc-prod-msg");
+  msg.textContent = "";
+
+  const editId = document.getElementById("prod-edit-id").value;
+  const opcionaisRaw = document.getElementById("prod-mat-opc").value;
+  const opcionais = opcionaisRaw
+    ? opcionaisRaw.split(",").map((s) => s.trim()).filter(Boolean)
+    : [];
+
+  const payload = {
+    nome: document.getElementById("prod-nome").value,
+    descricao: document.getElementById("prod-desc").value || null,
+    material_base: document.getElementById("prod-mat-base").value,
+    materiais_opcionais: opcionais,
+    medida_min_cm: Number(document.getElementById("prod-min").value),
+    medida_max_cm: Number(document.getElementById("prod-max").value),
+    preco_base: Number(document.getElementById("prod-preco").value),
+    prazo_entrega_dias: Number(document.getElementById("prod-prazo").value)
+  };
+
+  const url = editId
+    ? `${API_URL}/catalogo/produtos/${editId}`
+    : `${API_URL}/catalogo/produtos`;
+  const method = editId ? "PUT" : "POST";
+
+  const res = await fetch(url, {
+    method,
+    headers: headersAuth(),
+    body: JSON.stringify(payload)
+  });
+
+  const data = await res.json();
+  if (res.ok) {
+    msg.className = "text-xs text-center font-semibold text-emerald-700";
+    msg.textContent = editId ? "✔ Móvel atualizado com sucesso!" : "✔ Móvel publicado com sucesso!";
+    await carregarProdutos();
+    setTimeout(() => {
+      resetarFormProdutoMarc();
+      alternarAbaMarceneiro("produtos");
+    }, 800);
+  } else {
+    msg.className = "text-xs text-center font-semibold text-red-600";
+    msg.textContent = data.detail || "Erro ao salvar produto (verifique seu token JWT).";
+  }
+
+  const arquivosInput = document.getElementById("prod-imagens");
+    if (!editId && arquivosInput.files.length === 0) {
+      msg.className = "text-xs text-center font-semibold text-red-600";
+      msg.textContent = "Regra RN03: Selecione ao menos 1 foto do móvel (máx. 10).";
+      return;
+    }
+    if (arquivosInput.files.length > 0) {
+      const formData = new FormData();
+      for (const file of arquivosInput.files) {
+        formData.append("arquivos", file);
+      }
+      await fetch(`${API_URL}/catalogo/produtos/${data.id}/imagens`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${usuarioLogado.token}` },
+        body: formData
+      });
+    }
+});
+
+async function carregarProdutosDaMinhaMarcenaria() {
+  const lista = document.getElementById("lista-marc-produtos");
+  lista.innerHTML = `<p class="text-xs text-stone-400">Carregando seus móveis...</p>`;
+
+  const res = await fetch(`${API_URL}/catalogo/produtos?marcenaria_id=${usuarioLogado.marcenaria_id}`);
+  if (!res.ok) {
+    lista.innerHTML = `<p class="text-xs text-red-600">Erro ao carregar móveis.</p>`;
+    return;
+  }
+
+  const meusProdutos = await res.json();
+  if (meusProdutos.length === 0) {
+    lista.innerHTML = `<p class="text-xs text-stone-500">Sua marcenaria ainda não possui móveis cadastrados.</p>`;
+    return;
+  }
+
+  lista.innerHTML = "";
+  meusProdutos.forEach((p) => {
+    const item = document.createElement("div");
+    item.className = "flex items-center justify-between bg-stone-50 border border-stone-200 p-3 rounded-xl";
+    item.innerHTML = `
+      <div>
+        <p class="text-sm font-bold text-stone-900">${p.nome}</p>
+        <p class="text-xs text-stone-500">${p.material_base} • ${p.medida_min_cm}–${p.medida_max_cm} cm • R$ ${Number(p.preco_base).toFixed(2)}</p>
+      </div>
+      <button class="btn-editar-prod text-xs bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 rounded-lg">
+        Editar
+      </button>
+    `;
+
+    item.querySelector(".btn-editar-prod").addEventListener("click", () => {
+      alternarAbaMarceneiro("novo");
+      document.getElementById("prod-edit-id").value = p.id;
+      document.getElementById("titulo-form-prod").textContent = `Editando: ${p.nome}`;
+      document.getElementById("btn-salvar-prod").textContent = "Salvar Alterações";
+      document.getElementById("btn-cancelar-edicao").classList.remove("hidden");
+
+      document.getElementById("prod-nome").value = p.nome;
+      document.getElementById("prod-desc").value = p.descricao || "";
+      document.getElementById("prod-mat-base").value = p.material_base;
+      document.getElementById("prod-mat-opc").value = (p.materiais_opcionais || []).join(", ");
+      document.getElementById("prod-min").value = p.medida_min_cm;
+      document.getElementById("prod-max").value = p.medida_max_cm;
+      document.getElementById("prod-preco").value = p.preco_base;
+      document.getElementById("prod-prazo").value = p.prazo_entrega_dias;
+    });
+
+    lista.appendChild(item);
+  });
+}
+
+async function carregarPedidosDaMinhaMarcenaria() {
+  const lista = document.getElementById("lista-marc-pedidos");
+  lista.innerHTML = `<p class="text-xs text-stone-400">Buscando pedidos da sua marcenaria...</p>`;
+
+  const res = await fetch(`${API_URL}/pedidos/marcenaria/meus-pedidos`, {
+    headers: headersAuth()
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    lista.innerHTML = `<p class="text-xs text-red-600">${err.detail || "Erro ao carregar pedidos (faça login novamente)."}</p>`;
+    return;
+  }
+
+  const pedidos = await res.json();
+  if (pedidos.length === 0) {
+    lista.innerHTML = `<p class="text-xs text-stone-500">Nenhum pedido finalizado para sua marcenaria ainda.</p>`;
+    return;
+  }
+
+  lista.innerHTML = "";
+  pedidos.forEach((ped) => {
+    const card = document.createElement("div");
+    card.className = "bg-stone-50 border border-stone-200 p-3 rounded-xl flex flex-wrap items-center justify-between gap-2";
+    card.innerHTML = `
+      <div>
+        <p class="text-xs font-bold text-stone-900">Pedido #${ped.id.slice(0, 8).toUpperCase()}</p>
+        <p class="text-xs text-stone-600">Status atual: <strong class="text-amber-700">${ped.status_jit}</strong> • Total: R$ ${Number(ped.valor_total).toFixed(2)}</p>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <select class="sel-status-jit border rounded-lg px-2 py-1 text-xs bg-white">
+          <option value="EM_FABRICACAO">EM_FABRICACAO</option>
+          <option value="EM_ROTA">EM_ROTA</option>
+          <option value="ENTREGUE">ENTREGUE</option>
+        </select>
+        <button class="btn-avancar-jit text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-2.5 py-1 rounded-lg">
+          Atualizar
+        </button>
+      </div>
+    `;
+
+    card.querySelector(".btn-avancar-jit").addEventListener("click", async () => {
+      const novoStatus = card.querySelector(".sel-status-jit").value;
+      const upRes = await fetch(`${API_URL}/pedidos/${ped.id}/status-jit`, {
+        method: "PATCH",
+        headers: headersAuth(),
+        body: JSON.stringify({ novo_status: novoStatus })
+      });
+      const upData = await upRes.json();
+      if (upRes.ok) {
+        carregarPedidosDaMinhaMarcenaria();
+      } else {
+        alert(upData.detail || "Não foi possível atualizar o status.");
+      }
+    });
+
+    lista.appendChild(card);
+  });
+}
+
+// ========================
+// 4. CATÁLOGO PARAMÉTRICO
 // ========================
 function calcularPreco(produto, larguraCm) {
   const min = Number(produto.medida_min_cm);
@@ -251,6 +545,16 @@ function renderizarProdutos() {
           </button>
         </div>
 
+        <div class="relative mt-3 rounded-xl overflow-hidden bg-stone-100 h-44 border border-stone-200">
+          <img src="${fotoPrincipal}" alt="${prod.nome}" class="w-full h-full object-cover" />
+          <span class="absolute bottom-2 left-2 bg-black/70 text-white text-[11px] px-2 py-0.5 rounded-md">
+            ${qtdFotos} foto(s)
+          </span>
+          <button type="button" class="btn-ver-3d absolute bottom-2 right-2 bg-stone-900/90 hover:bg-amber-600 text-white text-xs font-semibold px-2.5 py-1 rounded-lg shadow transition">
+            🧊 Ver em 3D
+          </button>
+        </div>
+
         <h4 class="text-lg font-bold text-stone-900 mt-3">${prod.nome}</h4>
         <p class="text-sm text-stone-500 mt-1 line-clamp-2">${prod.descricao || "Móvel sob medida com corte automatizado."}</p>
 
@@ -289,6 +593,10 @@ function renderizarProdutos() {
     const labelLargura = card.querySelector(".label-largura");
     const precoDisplay = card.querySelector(".preco-display");
     const selectMaterial = card.querySelector(".select-material");
+    const fotoPrincipal = prod.imagens_urls && prod.imagens_urls.length > 0
+      ? `${API_URL}${prod.imagens_urls[0]}`
+      : "https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=600&q=80";
+    const qtdFotos = prod.imagens_urls ? prod.imagens_urls.length : 0;
 
     slider.addEventListener("input", (e) => {
       const novaLargura = Number(e.target.value);
@@ -320,7 +628,6 @@ function renderizarProdutos() {
       }
     });
 
-    // Conecta botão Encomendar ao POST /pedidos/carrinho/adicionar
     card.querySelector(".btn-encomendar").addEventListener("click", () => {
       adicionarAoCarrinhoReal(prod, Number(slider.value), selectMaterial.value);
     });
@@ -330,8 +637,27 @@ function renderizarProdutos() {
 }
 
 // ==========================================
-// 4. CARRINHO, CHECKOUT E WEBHOOK MERCADO PAGO
+// 5. CARRINHO, CHECKOUT E WEBHOOK MERCADO PAGO
 // ==========================================
+async function sincronizarCarrinhoDoBanco(abrirModalApos = false) {
+  if (!usuarioLogado) {
+    document.getElementById("badge-carrinho").textContent = "0";
+    renderizarCarrinhoModal(null);
+    return;
+  }
+
+  const res = await fetch(`${API_URL}/pedidos/carrinho/${usuarioLogado.usuario_id}`);
+  if (!res.ok) return;
+
+  const carrinhoData = await res.json();
+  document.getElementById("badge-carrinho").textContent = carrinhoData.total_itens;
+  renderizarCarrinhoModal(carrinhoData);
+
+  if (abrirModalApos) {
+    abrirModal("modal-carrinho");
+  }
+}
+
 async function adicionarAoCarrinhoReal(produto, larguraCm, materialEscolhido) {
   if (!usuarioLogado) {
     abrirModal("modal-auth");
@@ -361,21 +687,10 @@ async function adicionarAoCarrinhoReal(produto, larguraCm, materialEscolhido) {
     return;
   }
 
-  pedidoAtualId = data.pedido_id;
-  itensVisuaisCarrinho.push({
-    nome: produto.nome,
-    largura: larguraCm,
-    material: materialEscolhido,
-    preco: Number(data.preco_unitario_calculado),
-    descontoClube: data.desconto_clube_aplicado
-  });
-
-  document.getElementById("badge-carrinho").textContent = itensVisuaisCarrinho.length;
-  renderizarCarrinhoModal(Number(data.valor_total_carrinho));
-  abrirModal("modal-carrinho");
+  await sincronizarCarrinhoDoBanco(true);
 }
 
-function renderizarCarrinhoModal(totalCarrinho) {
+function renderizarCarrinhoModal(carrinhoData) {
   document.getElementById("etapa-checkout").classList.remove("hidden");
   document.getElementById("etapa-gateway").classList.add("hidden");
   document.getElementById("etapa-sucesso").classList.add("hidden");
@@ -383,36 +698,46 @@ function renderizarCarrinhoModal(totalCarrinho) {
   const lista = document.getElementById("lista-itens-carrinho");
   const box = document.getElementById("form-checkout-box");
 
-  if (itensVisuaisCarrinho.length === 0) {
+  if (!carrinhoData || carrinhoData.subpedidos.length === 0) {
     lista.innerHTML = `<p class="text-stone-500">Seu carrinho está vazio.</p>`;
     box.classList.add("hidden");
     return;
   }
 
-  lista.innerHTML = itensVisuaisCarrinho.map((item) => `
-    <div class="flex justify-between items-center bg-stone-50 p-3 rounded-xl border">
-      <div>
-        <p class="font-bold text-stone-900">${item.nome}</p>
-        <p class="text-xs text-stone-500">${item.largura} cm • ${item.material}</p>
-        ${item.descontoClube ? `<span class="text-[11px] text-emerald-700 font-semibold">✓ Desconto Clube S-Marc aplicado</span>` : ""}
+  lista.innerHTML = carrinhoData.subpedidos.map((sub, idx) => `
+    <div class="border border-stone-200 rounded-xl p-3 bg-stone-50 space-y-2">
+      <div class="flex justify-between items-center border-b border-stone-200 pb-1.5">
+        <span class="text-xs font-bold text-amber-800 uppercase">Sub-pedido #${idx + 1} • ${sub.marcenaria_nome}</span>
+        <span class="text-xs font-semibold text-stone-600">Subtotal: ${Number(sub.subtotal_marcenaria).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
       </div>
-      <span class="font-bold text-stone-900">${item.preco.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
+      ${sub.itens.map((item) => `
+        <div class="flex justify-between items-center text-sm">
+          <div>
+            <p class="font-bold text-stone-900">${item.nome}</p>
+            <p class="text-xs text-stone-500">${item.largura_cm} cm • ${item.material_escolhido} (x${item.quantidade})</p>
+          </div>
+          <span class="font-bold text-stone-900">${Number(item.preco_unitario).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
+        </div>
+      `).join("")}
     </div>
   `).join("");
 
-  document.getElementById("carrinho-subtotal").textContent = totalCarrinho.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const qtdMarc = carrinhoData.quantidade_marcenarias;
+  const infoMulti = qtdMarc > 1 ? ` (${qtdMarc} marcenarias = ${qtdMarc} fretes)` : "";
+  document.getElementById("carrinho-subtotal").textContent =
+    `${Number(carrinhoData.subtotal_geral).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}${infoMulti}`;
+
   box.classList.remove("hidden");
 }
 
-document.getElementById("btn-abrir-carrinho").addEventListener("click", () => {
-  abrirModal("modal-carrinho");
+document.getElementById("btn-abrir-carrinho").addEventListener("click", async () => {
+  await sincronizarCarrinhoDoBanco(true);
 });
 
-// Dispara POST /pedidos/{pedido_id}/checkout e abre simulador Mercado Pago
 document.getElementById("btn-gerar-pagamento").addEventListener("click", async () => {
-  if (!pedidoAtualId) return;
+  if (!usuarioLogado) return;
 
-  const res = await fetch(`${API_URL}/pedidos/${pedidoAtualId}/checkout`, {
+  const res = await fetch(`${API_URL}/pedidos/carrinho/${usuarioLogado.usuario_id}/checkout`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -432,13 +757,12 @@ document.getElementById("btn-gerar-pagamento").addEventListener("click", async (
   document.getElementById("etapa-checkout").classList.add("hidden");
   document.getElementById("etapa-gateway").classList.remove("hidden");
 
-  document.getElementById("gw-tx-id").textContent = data.gateway_tx_id;
+  document.getElementById("gw-tx-id").textContent = `${data.gateway_tx_id} (${data.quantidade_subpedidos} sub-pedido(s))`;
   document.getElementById("gw-valor-total").textContent = Number(data.valor_total).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   document.getElementById("gw-copia-cola").value = data.qr_code_copia_cola;
   document.getElementById("gw-qr-img").src = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(data.qr_code_copia_cola)}`;
 });
 
-// Dispara POST /webhooks/pagamento simulando o banco aprovando o PIX
 document.getElementById("btn-simular-webhook").addEventListener("click", async () => {
   if (!gatewayTxAtual) return;
 
@@ -459,12 +783,9 @@ document.getElementById("btn-simular-webhook").addEventListener("click", async (
 
   document.getElementById("etapa-gateway").classList.add("hidden");
   document.getElementById("etapa-sucesso").classList.remove("hidden");
-  document.getElementById("sucesso-msg").textContent = data.mensagem || "Pedido liberado para produção JIT!";
+  document.getElementById("sucesso-msg").textContent = data.mensagem || "Sub-pedidos liberados para produção JIT!";
 
-  // Limpa carrinho concluído
-  pedidoAtualId = null;
   gatewayTxAtual = null;
-  itensVisuaisCarrinho = [];
   document.getElementById("badge-carrinho").textContent = "0";
 });
 
@@ -482,3 +803,4 @@ filtroMaterial.addEventListener("keyup", (e) => {
 atualizarHeaderUsuario();
 verificarApi();
 carregarProdutos();
+sincronizarCarrinhoDoBanco(false);

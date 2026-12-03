@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>S-Marc | Móveis Sob Medida & Produção JIT</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
 </head>
 <body class="bg-stone-50 text-stone-800 font-sans antialiased">
 
@@ -13,7 +14,7 @@
     <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
       <div class="flex items-center gap-3">
         <span class="bg-amber-600 text-white font-bold px-2.5 py-1 rounded text-sm tracking-wider">S-MARC</span>
-        <h1 class="text-lg font-semibold tracking-tight">Super-Marcenaria</h1>
+        <h1 class="text-lg font-semibold tracking-tight">Super-Marcenaria <span class="text-xs text-amber-400 font-normal">V2</span></h1>
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
@@ -52,7 +53,7 @@
   <!-- Hero Banner -->
   <section class="bg-gradient-to-r from-stone-900 via-stone-800 to-amber-950 text-white py-12 px-4">
     <div class="max-w-6xl mx-auto">
-      <span class="text-amber-400 text-xs font-bold uppercase tracking-widest">Marcenaria Digital Just-in-Time</span>
+      <span class="text-amber-400 text-xs font-bold uppercase tracking-widest">Hub Regional Multi-Tenant & Produção JIT</span>
       <h2 class="text-3xl md:text-4xl font-bold mt-2">Móveis planejados no centímetro exato do seu espaço.</h2>
       <p class="text-stone-300 mt-3 max-w-2xl text-sm md:text-base">
         Configure as dimensões em tempo real, adicione ao carrinho integrado ao PostgreSQL e simule a aprovação instantânea via PIX / Webhook.
@@ -88,11 +89,11 @@
     <div id="grid-produtos" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
   </main>
 
-  <!-- MODAL 1: LOGIN E CADASTRO -->
+  <!-- MODAL 1: LOGIN E CADASTRO (CLIENTE OU MARCENEIRO) -->
   <div id="modal-auth" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b pb-3">
-        <h3 class="text-lg font-bold text-stone-900">Conta Cliente S-Marc</h3>
+        <h3 class="text-lg font-bold text-stone-900">Acesso S-Marc</h3>
         <button id="fechar-auth" class="text-stone-400 hover:text-stone-700 text-xl font-bold">&times;</button>
       </div>
 
@@ -119,12 +120,32 @@
 
       <!-- Form Cadastro -->
       <form id="form-cadastro" class="mt-4 space-y-2.5 hidden">
+        <div>
+          <label class="block text-xs font-semibold text-stone-600 uppercase mb-1">Tipo de Perfil</label>
+          <select id="cad-perfil" class="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm bg-stone-50 font-medium">
+            <option value="CLIENTE">Cliente (Comprar móveis sob medida)</option>
+            <option value="MARCENEIRO">Marceneiro (Gerenciar catálogo e fábrica)</option>
+          </select>
+        </div>
+
+        <div id="box-marcenaria-id" class="hidden bg-amber-50 border border-amber-200 p-3 rounded-xl">
+          <label class="block text-xs font-bold text-amber-900 mb-1">ID da Marcenaria (UUID)</label>
+          <input
+            type="text"
+            id="cad-marcenaria-id"
+            placeholder="Cole o UUID da marcenaria cadastrada..."
+            class="w-full border border-amber-300 rounded-lg px-3 py-2 text-xs bg-white"
+          />
+          <p class="text-[11px] text-amber-700 mt-1">Obrigatório para vincular você ao isolamento Multi-Tenant da sua oficina.</p>
+        </div>
+
         <input type="text" id="cad-nome" required placeholder="Nome completo" class="w-full border rounded-lg px-3 py-2 text-sm" />
         <input type="text" id="cad-cpf" required placeholder="CPF (ex: 123.456.789-00)" class="w-full border rounded-lg px-3 py-2 text-sm" />
         <input type="email" id="cad-email" required placeholder="E-mail" class="w-full border rounded-lg px-3 py-2 text-sm" />
         <input type="password" id="cad-senha" required placeholder="Senha" class="w-full border rounded-lg px-3 py-2 text-sm" />
-        <input type="text" id="cad-telefone" placeholder="Telefone / WhatsApp" class="w-full border rounded-lg px-3 py-2 text-sm" />
-        <input type="text" id="cad-endereco" placeholder="Endereço (Alto Paraná - PR)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        <input type="text" id="cad-telefone" required placeholder="Telefone / WhatsApp" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        <input type="text" id="cad-endereco" required placeholder="Endereço (Alto Paraná - PR)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+
         <button type="submit" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-semibold py-2.5 rounded-xl text-sm transition">
           Cadastrar e Entrar
         </button>
@@ -189,7 +210,6 @@
           <p class="text-xs text-stone-500 mt-1">Transação: <strong id="gw-tx-id" class="text-stone-800"></strong></p>
           <p class="text-2xl font-extrabold text-sky-700 my-3" id="gw-valor-total">R$ 0,00</p>
 
-          <!-- QR Code Visual Simulado -->
           <div class="bg-white p-3 rounded-xl border border-stone-200 inline-block mx-auto shadow-sm">
             <img id="gw-qr-img" src="" alt="QR Code PIX" class="w-40 h-40 mx-auto" />
           </div>
@@ -230,6 +250,115 @@
     </div>
   </div>
 
+  <!-- MODAL 3: PAINEL DO MARCENEIRO (MULTI-TENANT RBAC) -->
+  <div id="modal-marceneiro" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b pb-3">
+        <div>
+          <h3 class="text-lg font-bold text-stone-900">Painel da Minha Marcenaria</h3>
+          <p id="marc-info-id" class="text-xs text-stone-500"></p>
+        </div>
+        <button id="fechar-marceneiro" class="text-stone-400 hover:text-stone-700 text-xl font-bold">&times;</button>
+      </div>
+
+      <!-- Abas do Painel -->
+      <div class="flex gap-2 mt-4 bg-stone-100 p-1 rounded-xl">
+        <button id="tab-marc-novo" class="flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white shadow text-stone-900">+ Novo Móvel</button>
+        <button id="tab-marc-produtos" class="flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-stone-500">Meus Móveis (Editar)</button>
+        <button id="tab-marc-pedidos" class="flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-stone-500">Pedidos JIT</button>
+      </div>
+
+      <!-- Aba 1: Cadastrar / Editar Produto -->
+      <form id="form-produto-marc" class="mt-4 space-y-3">
+        <input type="hidden" id="prod-edit-id" value="" />
+        <div class="flex justify-between items-center">
+          <h4 id="titulo-form-prod" class="text-sm font-bold text-amber-800">Publicar Novo Móvel Paramétrico</h4>
+          <button type="button" id="btn-cancelar-edicao" class="hidden text-xs text-stone-500 underline">Cancelar edição</button>
+        </div>
+
+        <div class="bg-stone-50 border border-dashed border-stone-300 rounded-xl p-3">
+          <label class="block text-xs font-bold text-stone-700 mb-1">Fotos do Móvel (Mín. 1 obrigatória, Máx. 10 para IA 3D)</label>
+          <input type="file" id="prod-imagens" multiple accept="image/*" class="w-full text-xs text-stone-600" />
+          <p class="text-[11px] text-stone-400 mt-1">Quanto mais ângulos enviados, mais precisa é a reconstrução 3D.</p>
+        </div>
+
+        <input type="text" id="prod-nome" required placeholder="Nome do móvel (ex: Painel Ripado Sala)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        <textarea id="prod-desc" rows="2" placeholder="Descrição técnica do móvel..." class="w-full border rounded-lg px-3 py-2 text-sm"></textarea>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input type="text" id="prod-mat-base" required placeholder="Material base (ex: MDF Louro Freijó 18mm)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          <input type="text" id="prod-mat-opc" placeholder="Opcionais separados por vírgula (ex: Branco Tx, Cumaru)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-stone-600">Larg. Mín (cm)</label>
+            <input type="number" step="0.01" id="prod-min" required placeholder="80" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-stone-600">Larg. Máx (cm)</label>
+            <input type="number" step="0.01" id="prod-max" required placeholder="240" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-stone-600">Preço Base (R$)</label>
+            <input type="number" step="0.01" id="prod-preco" required placeholder="890.00" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-stone-600">Prazo (dias)</label>
+            <input type="number" id="prod-prazo" required placeholder="15" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+          </div>
+        </div>
+
+        <button type="submit" id="btn-salvar-prod" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-semibold py-2.5 rounded-xl text-sm transition">
+          Publicar no Catálogo
+        </button>
+        <p id="marc-prod-msg" class="text-xs text-center font-medium"></p>
+      </form>
+
+      <!-- Aba 2: Meus Móveis (Isolamento Multi-Tenant) -->
+      <div id="box-marc-produtos" class="mt-4 hidden space-y-2.5">
+        <p class="text-xs text-stone-500">Exibindo exclusivamente os móveis vinculados à sua marcenaria:</p>
+        <div id="lista-marc-produtos" class="space-y-2"></div>
+      </div>
+
+      <!-- Aba 3: Pedidos JIT da Marcenaria -->
+      <div id="box-marc-pedidos" class="mt-4 hidden space-y-2.5">
+        <p class="text-xs text-stone-500">Pedidos confirmados da sua oficina (avançar fila de produção JIT):</p>
+        <div id="lista-marc-pedidos" class="space-y-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: VISUALIZADOR 3D COM IA -->
+  <div id="modal-3d" class="fixed inset-0 bg-black/75 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl">
+      <div class="flex justify-between items-center border-b pb-3">
+        <div>
+          <h3 id="titulo-modal-3d" class="text-lg font-bold text-stone-900">Visualização 3D Interativa</h3>
+          <p id="subtitulo-modal-3d" class="text-xs text-stone-500">Arraste para girar em 360° • Use o scroll para zoom</p>
+        </div>
+        <button id="fechar-3d" class="text-stone-400 hover:text-stone-700 text-xl font-bold">&times;</button>
+      </div>
+
+      <div id="loading-3d" class="py-12 text-center hidden">
+        <p class="text-sm font-semibold text-amber-700 animate-pulse">Processando imagens com IA Generativa 3D...</p>
+        <p class="text-xs text-stone-500 mt-1">Reconstruindo malha tridimensional a partir dos ângulos enviados</p>
+      </div>
+
+      <div id="container-viewer-3d" class="mt-4 bg-stone-100 rounded-xl overflow-hidden border border-stone-200">
+        <model-viewer
+          id="viewer-3d-element"
+          src=""
+          alt="Modelo 3D do Móvel S-Marc"
+          auto-rotate
+          camera-controls
+          shadow-intensity="1"
+          style="width: 100%; height: 360px;"
+        ></model-viewer>
+      </div>
+    </div>
+  </div>
+  
   <script src="app.js"></script>
 </body>
 </html>

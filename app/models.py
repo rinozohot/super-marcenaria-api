@@ -26,6 +26,7 @@ class StatusPedidoJIT(str, enum.Enum):
     EM_FABRICACAO = "EM_FABRICACAO"
     EM_ROTA = "EM_ROTA"
     ENTREGUE = "ENTREGUE"
+    CANCELADO = "CANCELADO"
 
 class FormaPagamento(str, enum.Enum):
     PIX = "PIX"
@@ -35,6 +36,7 @@ class StatusPagamento(str, enum.Enum):
     PENDENTE = "PENDENTE"
     APROVADO = "APROVADO"
     RECUSADO = "RECUSADO"
+    ESTORNADO = "ESTORNADO"
 
 class CanalNotificacao(str, enum.Enum):
     WHATSAPP = "WHATSAPP"
@@ -98,6 +100,8 @@ class Produto(Base):
     preco_base = Column(Numeric(10, 2), nullable=False)
     prazo_entrega_dias = Column(Integer, nullable=False)
     curtidas = Column(Integer, default=0)
+    imagens_urls = Column(JSONB, default=list, nullable=False)
+    modelo_3d_url = Column(Text, nullable=True)
     criado_em = Column(DateTime, default=datetime.utcnow)
 
     marcenaria = relationship("Marcenaria", back_populates="produtos")
@@ -108,6 +112,7 @@ class Pedido(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     usuario_id = Column(UUID(as_uuid=True), ForeignKey("usuarios.id"), nullable=False)
     marcenaria_id = Column(UUID(as_uuid=True), ForeignKey("marcenarias.id"), nullable=False)
+    grupo_checkout_id = Column(UUID(as_uuid=True), nullable=True, index=True)
     status_jit = Column(Enum(StatusPedidoJIT, name="status_pedido_jit"), default=StatusPedidoJIT.CARRINHO)
     valor_frete = Column(Numeric(10, 2), default=0.00)
     valor_desconto = Column(Numeric(10, 2), default=0.00)
