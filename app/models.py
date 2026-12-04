@@ -95,8 +95,27 @@ class Produto(Base):
     descricao = Column(Text, nullable=True)
     material_base = Column(String(100), nullable=False)
     materiais_opcionais = Column(JSONB, default=list)
-    medida_min_cm = Column(Numeric(8, 2), nullable=False)
-    medida_max_cm = Column(Numeric(8, 2), nullable=False)
+
+    # Dimensões de referência da foto (Predefinição "Padrão")
+    altura_padrao_cm = Column(Numeric(8, 2), nullable=False)
+    largura_padrao_cm = Column(Numeric(8, 2), nullable=False)
+    profundidade_padrao_cm = Column(Numeric(8, 2), nullable=False)
+
+    # Limites fabris por eixo
+    altura_min_cm = Column(Numeric(8, 2), nullable=False)
+    altura_max_cm = Column(Numeric(8, 2), nullable=False)
+    largura_min_cm = Column(Numeric(8, 2), nullable=False)
+    largura_max_cm = Column(Numeric(8, 2), nullable=False)
+    profundidade_min_cm = Column(Numeric(8, 2), nullable=False)
+    profundidade_max_cm = Column(Numeric(8, 2), nullable=False)
+
+    # Cotas técnicas adicionais (ex.: travessa conectiva, altura do assento)
+    # Formato: [{"nome": "...", "padrao_cm": 45.0, "min_cm": 40.0, "max_cm": 50.0, "editavel": false}]
+    medidas_adicionais = Column(JSONB, default=list, nullable=False)
+
+    # Taxa personalizada opcional por cm alterado (se None, usa cálculo volumétrico automático)
+    taxa_por_cm = Column(Numeric(10, 2), nullable=True)
+
     preco_base = Column(Numeric(10, 2), nullable=False)
     prazo_entrega_dias = Column(Integer, nullable=False)
     curtidas = Column(Integer, default=0)
@@ -131,6 +150,7 @@ class ItemPedido(Base):
     altura_cm = Column(Numeric(8, 2), nullable=False)
     largura_cm = Column(Numeric(8, 2), nullable=False)
     profundidade_cm = Column(Numeric(8, 2), nullable=False)
+    medidas_adicionais = Column(JSONB, default=list, nullable=False)
     material_escolhido = Column(String(100), nullable=False)
     quantidade = Column(Integer, default=1)
     preco_unitario_calculado = Column(Numeric(10, 2), nullable=False)

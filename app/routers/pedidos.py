@@ -10,9 +10,10 @@ from app.models import (
 )
 from app.auth import exigir_marceneiro
 from app.schemas import AdicionarItemRequest, CheckoutRequest, AtualizarStatusJITRequest
-from app.services.precificacao import calcular_preco_parametrico
+from app.services.precificacao import calcular_preco_parametrico, validar_medidas_adicionais
 
 router = APIRouter(prefix="/pedidos", tags=["Carrinho, Checkout e Produção JIT"])
+
 
 @router.post("/carrinho/adicionar")
 def adicionar_ao_carrinho(dados: AdicionarItemRequest, db: Session = Depends(get_db)):
@@ -29,11 +30,26 @@ def adicionar_ao_carrinho(dados: AdicionarItemRequest, db: Session = Depends(get
         usuario.assinatura.estado == EstadoClube.ATIVA
     )
 
+    medidas_validadas = validar_medidas_adicionais(
+        produto.medidas_adicionais,
+        [m.model_dump() for m in dados.medidas_adicionais]
+    )
+
     preco_unitario = calcular_preco_parametrico(
         preco_base=produto.preco_base,
-        medida_min=produto.medida_min_cm,
-        medida_max=produto.medida_max_cm,
+        altura_padrao=produto.altura_padrao_cm,
+        largura_padrao=produto.largura_padrao_cm,
+        profundidade_padrao=produto.profundidade_padrao_cm,
+        altura_min=produto.altura_min_cm,
+        altura_max=produto.altura_max_cm,
+        largura_min=produto.largura_min_cm,
+        largura_max=produto.largura_max_cm,
+        profundidade_min=produto.profundidade_min_cm,
+        profundidade_max=produto.profundidade_max_cm,
+        altura_escolhida=dados.altura_cm,
         largura_escolhida=dados.largura_cm,
+        profundidade_escolhida=dados.profundidade_cm,
+        taxa_por_cm=produto.taxa_por_cm,
         adicional_material=dados.adicional_material,
         is_assinante_clube=is_assinante
     )
@@ -60,6 +76,7 @@ def adicionar_ao_carrinho(dados: AdicionarItemRequest, db: Session = Depends(get
         altura_cm=dados.altura_cm,
         largura_cm=dados.largura_cm,
         profundidade_cm=dados.profundidade_cm,
+        medidas_adicionais=medidas_validadas,
         material_escolhido=dados.material_escolhido,
         quantidade=dados.quantidade,
         preco_unitario_calculado=preco_unitario
@@ -87,6 +104,7 @@ def adicionar_ao_carrinho(dados: AdicionarItemRequest, db: Session = Depends(get
         "quantidade_marcenarias": len(carrinhos_abertos)
     }
 
+
 @router.get("/carrinho/{usuario_id}")
 def obter_carrinho_multi_marcenaria(usuario_id: uuid.UUID, db: Session = Depends(get_db)):
     pedidos = db.query(Pedido).filter(
@@ -107,7 +125,11 @@ def obter_carrinho_multi_marcenaria(usuario_id: uuid.UUID, db: Session = Depends
                 "item_id": it.id,
                 "produto_id": it.produto_id,
                 "nome": prod.nome if prod else "Móvel Sob Medida",
+                "altura_cm": it.altura_cm,
                 "largura_cm": it.largura_cm,
+                "profundidade_cm": it.profundidade_cm,
+                "medidas_adicionais": it.medidas_adicionais or [],
+                "imagens_urls": prod.imagens_urls if prod else [],
                 "material_escolhido": it.material_escolhido,
                 "quantidade": it.quantidade,
                 "preco_unitario": it.preco_unitario_calculado
@@ -130,6 +152,7 @@ def obter_carrinho_multi_marcenaria(usuario_id: uuid.UUID, db: Session = Depends
         "subtotal_geral": subtotal_geral,
         "subpedidos": subpedidos
     }
+
 
 @router.post("/carrinho/{usuario_id}/checkout")
 def finalizar_checkout_multi_marcenaria(usuario_id: uuid.UUID, dados: CheckoutRequest, db: Session = Depends(get_db)):
@@ -188,6 +211,7 @@ def finalizar_checkout_multi_marcenaria(usuario_id: uuid.UUID, dados: CheckoutRe
         "qr_code_copia_cola": pagamento.qr_code_copia_cola
     }
 
+
 @router.post("/{pedido_id}/cancelar")
 def cancelar_pedido_antes_fabricacao(pedido_id: uuid.UUID, db: Session = Depends(get_db)):
     pedido = db.query(Pedido).filter(Pedido.id == pedido_id).first()
@@ -213,6 +237,7 @@ def cancelar_pedido_antes_fabricacao(pedido_id: uuid.UUID, db: Session = Depends
         "status_jit": pedido.status_jit
     }
 
+
 @router.get("/marcenaria/meus-pedidos")
 def listar_pedidos_da_marcenaria(
     db: Session = Depends(get_db),
@@ -223,6 +248,7 @@ def listar_pedidos_da_marcenaria(
         Pedido.status_jit != StatusPedidoJIT.CARRINHO
     ).all()
     return pedidos
+
 
 @router.patch("/{pedido_id}/status-jit")
 def avancar_status_producao(

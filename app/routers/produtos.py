@@ -2,6 +2,7 @@ import os
 import uuid
 import shutil
 import asyncio
+import logging
 from pathlib import Path
 from uuid import UUID
 from typing import List, Optional
@@ -21,6 +22,7 @@ from app.schemas import (
     CurtirProdutoRequest, CurtidaResponse
 )
 
+logger = logging.getLogger("smarc.3d")
 router = APIRouter(prefix="/catalogo", tags=["Catálogo e Marcenarias"])
 
 UPLOAD_DIR = Path("static/uploads/produtos")
@@ -28,98 +30,88 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 HF_TOKEN = os.getenv("HF_TOKEN", "").strip()
 
 
-def _cor_mdf_por_material(material_base: str) -> list[int]:
-    mat = (material_base or "").lower()
-    if "branco" in mat:
-        return [242, 240, 235, 255]
-    if "preto" in mat or "grafite" in mat:
-        return [52, 54, 58, 255]
-    if "carvalho" in mat or "freijo" in mat or "freijó" in mat or "madeira" in mat:
-        return [176, 132, 88, 255]
-    if "nogueira" in mat or "imbuia" in mat:
-        return [110, 74, 48, 255]
-    return [198, 166, 128, 255]  # Tom padrão MDF amadeirado claro
+def _validar_dimensoes_produto(
+    alt_padrao, alt_min, alt_max,
+    larg_padrao, larg_min, larg_max,
+    prof_padrao, prof_min, prof_max
+):
+    if alt_max < alt_min or not (alt_min <= alt_padrao <= alt_max):
+        raise HTTPException(status_code=400, detail="Altura inválida: verifique se Mínimo <= Medida da Foto <= Máximo.")
+    if larg_max < larg_min or not (larg_min <= larg_padrao <= larg_max):
+        raise HTTPException(status_code=400, detail="Largura inválida: verifique se Mínimo <= Medida da Foto <= Máximo.")
+    if prof_max < prof_min or not (prof_min <= prof_padrao <= prof_max):
+        raise HTTPException(status_code=400, detail="Profundidade inválida: verifique se Mínimo <= Medida da Foto <= Máximo.")
 
 
-def _gerar_movel_3d_parametrico(produto: Produto, caminhos_imagens: List[Path], destino_glb: Path) -> str:
-    """
-    Constrói um modelo 3D (.glb) nas proporções reais do móvel cadastrado,
-    aplicando a foto principal do produto como textura frontal e a cor do MDF na estrutura.
-    """
-    largura_m = max(0.4, min(3.0, float((produto.medida_min_cm + produto.medida_max_cm) / 2) / 100.0))
-    altura_m = 0.85 if "balc" in produto.nome.lower() or "pia" in produto.nome.lower() else (
-        2.10 if "guarda" in produto.nome.lower() or "roupeiro" in produto.nome.lower() else 0.75
+def _remover_fundo_branco(img: Image.Image, tolerancia: int = 232) -> Image.Image:
+    rgba = img.convert("RGBA")
+    dados = np.array(rgba, dtype=np.uint8)
+    r, g, b = dados[:, :, 0], dados[:, :, 1], dados[:, :, 2]
+    mascara_fundo = (r >= tolerancia) & (g >= tolerancia) & (b >= tolerancia)
+    dados[mascara_fundo, 3] = 0
+    img_sem_fundo = Image.fromarray(dados, mode="RGBA")
+    bbox = img_sem_fundo.getbbox()
+    if bbox:
+        img_sem_fundo = img_sem_fundo.crop(bbox)
+    return img_sem_fundo
+
+
+def _criar_plano_texturizado(img_rgba: Image.Image, largura_m: float, altura_m: float, angulo_y_rad: float = 0.0) -> trimesh.Trimesh:
+    w = largura_m / 2.0
+    h = altura_m / 2.0
+    vertices = np.array([
+        [-w, -h,  0.001], [ w, -h,  0.001], [ w,  h,  0.001], [-w,  h,  0.001],
+        [ w, -h, -0.001], [-w, -h, -0.001], [-w,  h, -0.001], [ w,  h, -0.001],
+    ], dtype=np.float64)
+    faces = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=np.int64)
+    uv = np.array([
+        [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0],
+        [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0],
+    ], dtype=np.float64)
+
+    material = trimesh.visual.texture.PBRMaterial(
+        baseColorTexture=img_rgba,
+        alphaMode="BLEND",
+        metallicFactor=0.05,
+        roughnessFactor=0.65,
+        doubleSided=True
     )
-    profundidade_m = 0.45 if "aereo" in produto.nome.lower() or "aéreo" in produto.nome.lower() else 0.58
+    malha = trimesh.Trimesh(
+        vertices=vertices,
+        faces=faces,
+        visual=trimesh.visual.TextureVisuals(uv=uv, material=material)
+    )
+    if angulo_y_rad != 0.0:
+        rotacao = trimesh.transformations.rotation_matrix(angulo_y_rad, [0, 1, 0])
+        malha.apply_transform(rotacao)
+    return malha
+
+
+def _gerar_movel_3d_silhueta_multiview(produto: Produto, caminhos_imagens: List[Path], destino_glb: Path) -> str:
+    altura_m = max(0.35, min(2.6, float(produto.altura_padrao_cm) / 100.0))
+    largura_m = max(0.35, min(2.6, float(produto.largura_padrao_cm) / 100.0))
+    profundidade_m = max(0.30, min(2.0, float(produto.profundidade_padrao_cm) / 100.0))
 
     cena = trimesh.Scene()
+    imagens_validas = [p for p in caminhos_imagens if p.exists()]
 
-    # 1. Corpo principal do móvel (caixa estrutural na cor do MDF escolhido)
-    corpo = trimesh.creation.box(extents=[largura_m, altura_m, profundidade_m])
-    cor_mdf = _cor_mdf_por_material(produto.material_base)
-    corpo.visual.vertex_colors = np.tile(cor_mdf, (len(corpo.vertices), 1))
-    cena.add_geometry(corpo, node_name="estrutura_mdf")
+    if imagens_validas:
+        img_frente = _remover_fundo_branco(Image.open(imagens_validas[0]))
+        plano_frente = _criar_plano_texturizado(img_frente, largura_m, altura_m, 0.0)
+        cena.add_geometry(plano_frente, node_name="vista_frontal")
 
-    # 2. Painel frontal texturizado com a foto real enviada pelo marceneiro
-    if caminhos_imagens and caminhos_imagens[0].exists():
-        img = Image.open(caminhos_imagens[0]).convert("RGBA")
-        w, h = largura_m * 0.96, altura_m * 0.96
-        z_frente = (profundidade_m / 2.0) + 0.004
-
-        vertices = np.array([
-            [-w / 2, -h / 2, z_frente],
-            [ w / 2, -h / 2, z_frente],
-            [ w / 2,  h / 2, z_frente],
-            [-w / 2,  h / 2, z_frente],
-        ], dtype=np.float64)
-
-        faces = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64)
-        uv = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], dtype=np.float64)
-
-        material_textura = trimesh.visual.texture.PBRMaterial(
-            baseColorTexture=img,
-            metallicFactor=0.05,
-            roughnessFactor=0.75
-        )
-        painel_frontal = trimesh.Trimesh(
-            vertices=vertices,
-            faces=faces,
-            visual=trimesh.visual.TextureVisuals(uv=uv, material=material_textura)
-        )
-        cena.add_geometry(painel_frontal, node_name="frente_produto")
+        if len(imagens_validas) >= 2:
+            img_lado = _remover_fundo_branco(Image.open(imagens_validas[-1]))
+            plano_lado = _criar_plano_texturizado(img_lado, profundidade_m, altura_m, np.pi / 2.0)
+            cena.add_geometry(plano_lado, node_name="vista_lateral")
 
     cena.export(str(destino_glb), file_type="glb")
     return f"/static/uploads/produtos/{destino_glb.name}"
 
 
-def _tentar_gerar_via_hf_space(caminhos_imagens: List[Path], destino_glb: Path) -> Optional[str]:
-    """
-    Tenta reconstruir a malha 3D via Hugging Face Space público (gradio_client).
-    """
-    if not HF_TOKEN or not caminhos_imagens:
-        return None
-
-    from gradio_client import Client, handle_file
-
-    # Tenta primeiro o Space do TripoSR (mais rápido para 1 imagem)
-    try:
-        client = Client("stabilityai/TripoSR", token=HF_TOKEN)
-        resultado = client.predict(
-            handle_file(str(caminhos_imagens[0])),
-            True,   # remover fundo automaticamente
-            0.85,   # foreground ratio
-            api_name="/run"
-        )
-        arquivo_glb = resultado[1] if isinstance(resultado, (list, tuple)) and len(resultado) > 1 else resultado
-        if arquivo_glb and os.path.exists(str(arquivo_glb)):
-            shutil.copy(str(arquivo_glb), str(destino_glb))
-            return f"/static/uploads/produtos/{destino_glb.name}"
-    except Exception:
-        pass
-
-    return None
-
-
+# ========================
+# ROTAS DE MARCENARIAS
+# ========================
 @router.post("/marcenarias", response_model=MarcenariaResponse, status_code=201)
 def cadastrar_marcenaria(dados: MarcenariaCreate, db: Session = Depends(get_db)):
     nova = Marcenaria(**dados.model_dump())
@@ -129,20 +121,38 @@ def cadastrar_marcenaria(dados: MarcenariaCreate, db: Session = Depends(get_db))
     return nova
 
 
+@router.get("/marcenarias/{marcenaria_id}", response_model=MarcenariaResponse)
+def obter_marcenaria(marcenaria_id: UUID, db: Session = Depends(get_db)):
+    marcenaria = db.query(Marcenaria).filter(Marcenaria.id == marcenaria_id).first()
+    if not marcenaria:
+        raise HTTPException(status_code=404, detail="Marcenaria não encontrada.")
+    return marcenaria
+
+
+# ========================
+# ROTAS DE PRODUTOS
+# ========================
 @router.post("/produtos", response_model=ProdutoResponse, status_code=201)
 def cadastrar_produto(
     dados: ProdutoCreate,
     db: Session = Depends(get_db),
     marceneiro: Usuario = Depends(exigir_marceneiro)
 ):
-    if dados.medida_max_cm < dados.medida_min_cm:
-        raise HTTPException(status_code=400, detail="medida_max_cm deve ser maior ou igual a medida_min_cm.")
+    if not marceneiro.marcenaria_id:
+        raise HTTPException(status_code=403, detail="Seu perfil de marceneiro não está vinculado a uma marcenaria.")
 
     if dados.marcenaria_id and dados.marcenaria_id != marceneiro.marcenaria_id:
         raise HTTPException(status_code=403, detail="Você só pode cadastrar produtos na sua própria marcenaria.")
 
+    _validar_dimensoes_produto(
+        dados.altura_padrao_cm, dados.altura_min_cm, dados.altura_max_cm,
+        dados.largura_padrao_cm, dados.largura_min_cm, dados.largura_max_cm,
+        dados.profundidade_padrao_cm, dados.profundidade_min_cm, dados.profundidade_max_cm
+    )
+
     payload = dados.model_dump()
     payload["marcenaria_id"] = marceneiro.marcenaria_id
+    payload["medidas_adicionais"] = [m.model_dump(mode="json") for m in dados.medidas_adicionais]
 
     novo_produto = Produto(**payload)
     db.add(novo_produto)
@@ -167,7 +177,7 @@ async def upload_imagens_produto(
 
     imagens_atuais = list(produto.imagens_urls or [])
     if len(imagens_atuais) + len(arquivos) > 10:
-        raise HTTPException(status_code=400, detail="Limite máximo de 10 imagens por produto (RN03).")
+        raise HTTPException(status_code=400, detail="Limite máximo de 10 imagens por produto.")
 
     novas_urls = []
     for arquivo in arquivos:
@@ -190,16 +200,19 @@ async def upload_imagens_produto(
 
 
 @router.post("/produtos/{produto_id}/gerar-3d")
-async def gerar_ou_obter_modelo_3d(produto_id: UUID, db: Session = Depends(get_db)):
+async def gerar_ou_obter_modelo_3d(
+    produto_id: UUID,
+    forcar: bool = False,
+    db: Session = Depends(get_db)
+):
     produto = db.query(Produto).filter(Produto.id == produto_id).first()
     if not produto:
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
 
     if not produto.imagens_urls or len(produto.imagens_urls) == 0:
-        raise HTTPException(status_code=400, detail="Regra RN03: Este produto precisa ter ao menos 1 imagem para gerar o modelo 3D.")
+        raise HTTPException(status_code=400, detail="Este produto precisa ter ao menos 1 imagem para gerar o modelo 3D.")
 
-    # Ignora cache antigo caso tenha sido o astronauta externo
-    if produto.modelo_3d_url and "Astronaut.glb" not in produto.modelo_3d_url:
+    if not forcar and produto.modelo_3d_url:
         caminho_cache = Path(produto.modelo_3d_url.lstrip("/"))
         if caminho_cache.exists():
             return {
@@ -212,22 +225,14 @@ async def gerar_ou_obter_modelo_3d(produto_id: UUID, db: Session = Depends(get_d
     caminhos_imagens = [Path(url.lstrip("/")) for url in produto.imagens_urls if Path(url.lstrip("/")).exists()]
     destino_glb = UPLOAD_DIR / f"{produto.id}_movel3d.glb"
 
-    # 1. Tenta geração neural via Hugging Face Space (TripoSR)
-    modelo_gerado_url = await asyncio.to_thread(_tentar_gerar_via_hf_space, caminhos_imagens, destino_glb)
-    origem = "huggingface_triposr"
-
-    # 2. Fallback inteligente: gera móvel 3D paramétrico com a foto e dimensões reais do produto
-    if not modelo_gerado_url:
-        modelo_gerado_url = _gerar_movel_3d_parametrico(produto, caminhos_imagens, destino_glb)
-        origem = "parametrico_texturizado_smarc"
-
+    modelo_gerado_url = _gerar_movel_3d_silhueta_multiview(produto, caminhos_imagens, destino_glb)
     produto.modelo_3d_url = modelo_gerado_url
     db.commit()
 
     return {
         "produto_id": produto.id,
         "modelo_3d_url": modelo_gerado_url,
-        "origem": origem,
+        "origem": "proporcional_smarc",
         "imagens_analisadas": len(produto.imagens_urls)
     }
 
@@ -247,11 +252,17 @@ def editar_produto(
         raise HTTPException(status_code=403, detail="Acesso negado: este produto pertence a outra marcenaria.")
 
     campos = dados.model_dump(exclude_unset=True)
+    if "medidas_adicionais" in campos and dados.medidas_adicionais is not None:
+        campos["medidas_adicionais"] = [m.model_dump(mode="json") for m in dados.medidas_adicionais]
+
     for campo, valor in campos.items():
         setattr(produto, campo, valor)
 
-    if produto.medida_max_cm < produto.medida_min_cm:
-        raise HTTPException(status_code=400, detail="medida_max_cm deve ser maior ou igual a medida_min_cm.")
+    _validar_dimensoes_produto(
+        produto.altura_padrao_cm, produto.altura_min_cm, produto.altura_max_cm,
+        produto.largura_padrao_cm, produto.largura_min_cm, produto.largura_max_cm,
+        produto.profundidade_padrao_cm, produto.profundidade_min_cm, produto.profundidade_max_cm
+    )
 
     db.commit()
     db.refresh(produto)

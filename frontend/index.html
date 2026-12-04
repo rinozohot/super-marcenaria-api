@@ -18,13 +18,11 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
-        <!-- Toggle Simulação Visual Clube -->
         <label class="flex items-center gap-2 text-xs sm:text-sm bg-stone-800 px-3 py-1.5 rounded-full border border-stone-700 cursor-pointer">
           <input type="checkbox" id="toggle-clube" class="accent-amber-500 w-4 h-4" />
           <span>Simular <strong class="text-amber-400">Clube (-10%)</strong></span>
         </label>
 
-        <!-- Área do Usuário Logado / Botão Entrar -->
         <div id="area-usuario" class="flex items-center gap-2">
           <button
             id="btn-abrir-auth"
@@ -34,7 +32,6 @@
           </button>
         </div>
 
-        <!-- Botão Carrinho -->
         <button
           id="btn-abrir-carrinho"
           class="bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-full flex items-center gap-1.5 transition"
@@ -56,7 +53,7 @@
       <span class="text-amber-400 text-xs font-bold uppercase tracking-widest">Hub Regional Multi-Tenant & Produção JIT</span>
       <h2 class="text-3xl md:text-4xl font-bold mt-2">Móveis planejados no centímetro exato do seu espaço.</h2>
       <p class="text-stone-300 mt-3 max-w-2xl text-sm md:text-base">
-        Configure as dimensões em tempo real, adicione ao carrinho integrado ao PostgreSQL e simule a aprovação instantânea via PIX / Webhook.
+        Escolha entre Compacto, Padrão ou Amplo, ajuste altura, largura e profundidade com proporção ergonômica e acompanhe o preço em tempo real.
       </p>
     </div>
   </section>
@@ -66,14 +63,14 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
       <div>
         <h3 class="text-xl font-bold text-stone-900">Catálogo Paramétrico</h3>
-        <p class="text-sm text-stone-500">Dados carregados diretamente do PostgreSQL via FastAPI</p>
+        <p class="text-sm text-stone-500">Dimensões ancoradas nos projetos reais das marcenarias</p>
       </div>
 
       <div class="flex gap-2">
         <input
           type="text"
           id="filtro-material"
-          placeholder="Buscar por nome ou material (ex: Armário, MDF)..."
+          placeholder="Buscar por nome ou material (ex: Cadeira, MDF)..."
           class="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white w-64 focus:outline-none focus:border-amber-600"
         />
         <button
@@ -85,11 +82,10 @@
       </div>
     </div>
 
-    <!-- Grid de Produtos -->
     <div id="grid-produtos" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
   </main>
 
-  <!-- MODAL 1: LOGIN E CADASTRO (CLIENTE OU MARCENEIRO) -->
+  <!-- MODAL 1: LOGIN E CADASTRO -->
   <div id="modal-auth" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b pb-3">
@@ -97,13 +93,11 @@
         <button id="fechar-auth" class="text-stone-400 hover:text-stone-700 text-xl font-bold">&times;</button>
       </div>
 
-      <!-- Abas Login / Cadastro -->
       <div class="flex gap-2 mt-4 bg-stone-100 p-1 rounded-xl">
         <button id="tab-login" class="flex-1 py-1.5 text-sm font-semibold rounded-lg bg-white shadow text-stone-900">Entrar</button>
         <button id="tab-cadastro" class="flex-1 py-1.5 text-sm font-semibold rounded-lg text-stone-500">Criar Conta</button>
       </div>
 
-      <!-- Form Login -->
       <form id="form-login" class="mt-4 space-y-3">
         <div>
           <label class="block text-xs font-semibold text-stone-600">E-mail</label>
@@ -118,7 +112,6 @@
         </button>
       </form>
 
-      <!-- Form Cadastro -->
       <form id="form-cadastro" class="mt-4 space-y-2.5 hidden">
         <div>
           <label class="block text-xs font-semibold text-stone-600 uppercase mb-1">Tipo de Perfil</label>
@@ -136,7 +129,7 @@
             placeholder="Cole o UUID da marcenaria cadastrada..."
             class="w-full border border-amber-300 rounded-lg px-3 py-2 text-xs bg-white"
           />
-          <p class="text-[11px] text-amber-700 mt-1">Obrigatório para vincular você ao isolamento Multi-Tenant da sua oficina.</p>
+          <p class="text-[11px] text-amber-700 mt-1">Vincula você à sua oficina no sistema Multi-Tenant.</p>
         </div>
 
         <input type="text" id="cad-nome" required placeholder="Nome completo" class="w-full border rounded-lg px-3 py-2 text-sm" />
@@ -162,7 +155,6 @@
         <button id="fechar-carrinho" class="text-stone-400 hover:text-stone-700 text-xl font-bold">&times;</button>
       </div>
 
-      <!-- Etapa A: Resumo e Checkout -->
       <div id="etapa-checkout" class="mt-4">
         <div id="lista-itens-carrinho" class="space-y-2 text-sm border-b pb-4">
           <p class="text-stone-500">Seu carrinho está vazio.</p>
@@ -175,7 +167,7 @@
           </div>
 
           <div>
-            <label class="block text-xs font-semibold text-stone-600 uppercase">Cidade de Entrega (Regra RN07)</label>
+            <label class="block text-xs font-semibold text-stone-600 uppercase">Cidade de Entrega</label>
             <select id="checkout-cidade" class="w-full border rounded-lg px-3 py-2 text-sm mt-1 bg-stone-50">
               <option value="Alto Paraná">Alto Paraná - PR (Frete Regional: R$ 50,00)</option>
               <option value="Paranavaí">Paranavaí / Outras Cidades (Frete: R$ 120,00)</option>
@@ -199,7 +191,6 @@
         </div>
       </div>
 
-      <!-- Etapa B: Simulador Gateway Mercado Pago (PIX + Webhook) -->
       <div id="etapa-gateway" class="mt-4 hidden">
         <div class="bg-sky-50 border border-sky-200 rounded-2xl p-5 text-center">
           <div class="inline-flex items-center gap-2 bg-sky-500 text-white text-xs font-bold px-3 py-1 rounded-full mb-3">
@@ -233,7 +224,6 @@
         </div>
       </div>
 
-      <!-- Etapa C: Pedido Aprovado na Fábrica -->
       <div id="etapa-sucesso" class="mt-4 hidden text-center py-4">
         <div class="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center text-2xl font-bold mx-auto">
           ✓
@@ -250,9 +240,9 @@
     </div>
   </div>
 
-  <!-- MODAL 3: PAINEL DO MARCENEIRO (MULTI-TENANT RBAC) -->
+  <!-- MODAL 3: PAINEL DO MARCENEIRO -->
   <div id="modal-marceneiro" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
       <div class="flex justify-between items-center border-b pb-3">
         <div>
           <h3 class="text-lg font-bold text-stone-900">Painel da Minha Marcenaria</h3>
@@ -261,15 +251,13 @@
         <button id="fechar-marceneiro" class="text-stone-400 hover:text-stone-700 text-xl font-bold">&times;</button>
       </div>
 
-      <!-- Abas do Painel -->
       <div class="flex gap-2 mt-4 bg-stone-100 p-1 rounded-xl">
         <button id="tab-marc-novo" class="flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white shadow text-stone-900">+ Novo Móvel</button>
         <button id="tab-marc-produtos" class="flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-stone-500">Meus Móveis (Editar)</button>
         <button id="tab-marc-pedidos" class="flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-stone-500">Pedidos JIT</button>
       </div>
 
-      <!-- Aba 1: Cadastrar / Editar Produto -->
-      <form id="form-produto-marc" class="mt-4 space-y-3">
+      <form id="form-produto-marc" class="mt-4 space-y-4">
         <input type="hidden" id="prod-edit-id" value="" />
         <div class="flex justify-between items-center">
           <h4 id="titulo-form-prod" class="text-sm font-bold text-amber-800">Publicar Novo Móvel Paramétrico</h4>
@@ -277,35 +265,122 @@
         </div>
 
         <div class="bg-stone-50 border border-dashed border-stone-300 rounded-xl p-3">
-          <label class="block text-xs font-bold text-stone-700 mb-1">Fotos do Móvel (Mín. 1 obrigatória, Máx. 10 para IA 3D)</label>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Fotos do Móvel (Mín. 1 obrigatória, Máx. 10)</label>
           <input type="file" id="prod-imagens" multiple accept="image/*" class="w-full text-xs text-stone-600" />
-          <p class="text-[11px] text-stone-400 mt-1">Quanto mais ângulos enviados, mais precisa é a reconstrução 3D.</p>
+          <p class="text-[11px] text-stone-400 mt-1">Cadastre as dimensões abaixo exatamente conforme a foto principal.</p>
         </div>
-
-        <input type="text" id="prod-nome" required placeholder="Nome do móvel (ex: Painel Ripado Sala)" class="w-full border rounded-lg px-3 py-2 text-sm" />
-        <textarea id="prod-desc" rows="2" placeholder="Descrição técnica do móvel..." class="w-full border rounded-lg px-3 py-2 text-sm"></textarea>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input type="text" id="prod-mat-base" required placeholder="Material base (ex: MDF Louro Freijó 18mm)" class="w-full border rounded-lg px-3 py-2 text-sm" />
-          <input type="text" id="prod-mat-opc" placeholder="Opcionais separados por vírgula (ex: Branco Tx, Cumaru)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          <input type="text" id="prod-nome" required placeholder="Nome do móvel (ex: Cadeira Ripada Madeira)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          <input type="text" id="prod-mat-base" required placeholder="Material base (ex: Madeira Maciça / MDF 18mm)" class="w-full border rounded-lg px-3 py-2 text-sm" />
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <textarea id="prod-desc" rows="2" placeholder="Descrição técnica do móvel..." class="w-full border rounded-lg px-3 py-2 text-sm"></textarea>
+          <input type="text" id="prod-mat-opc" placeholder="Acabamentos opcionais (ex: Carvalho, Imbuia, Branco)" class="w-full border rounded-lg px-3 py-2 text-sm" />
+        </div>
+
+        <div class="bg-stone-50 border border-stone-200 rounded-xl p-3.5 space-y-3">
           <div>
-            <label class="block text-[11px] font-semibold text-stone-600">Larg. Mín (cm)</label>
-            <input type="number" step="0.01" id="prod-min" required placeholder="80" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+            <h5 class="text-xs font-bold text-stone-800 uppercase">1. Dimensões Principais (Base da Foto & Limites Fabris)</h5>
+            <p class="text-[11px] text-stone-500">A medida da foto gera automaticamente a opção <strong>Padrão</strong> e escala <strong>Compacto (85%)</strong> e <strong>Amplo (115%)</strong>.</p>
           </div>
-          <div>
-            <label class="block text-[11px] font-semibold text-stone-600">Larg. Máx (cm)</label>
-            <input type="number" step="0.01" id="prod-max" required placeholder="240" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="bg-white p-2.5 rounded-lg border border-stone-200 space-y-2">
+              <span class="block text-xs font-bold text-amber-800">Altura (cm)</span>
+              <div>
+                <label class="block text-[10px] font-semibold text-stone-500">Medida da Foto (Padrão)</label>
+                <input type="number" step="0.1" id="prod-alt-padrao" required placeholder="95" class="w-full border rounded px-2 py-1 text-xs mt-0.5 font-semibold" />
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label class="block text-[10px] text-stone-500">Mínimo</label>
+                  <input type="number" step="0.1" id="prod-alt-min" required placeholder="75" class="w-full border rounded px-2 py-1 text-xs mt-0.5" />
+                </div>
+                <div>
+                  <label class="block text-[10px] text-stone-500">Máximo</label>
+                  <input type="number" step="0.1" id="prod-alt-max" required placeholder="115" class="w-full border rounded px-2 py-1 text-xs mt-0.5" />
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-white p-2.5 rounded-lg border border-stone-200 space-y-2">
+              <span class="block text-xs font-bold text-amber-800">Largura (cm)</span>
+              <div>
+                <label class="block text-[10px] font-semibold text-stone-500">Medida da Foto (Padrão)</label>
+                <input type="number" step="0.1" id="prod-larg-padrao" required placeholder="45" class="w-full border rounded px-2 py-1 text-xs mt-0.5 font-semibold" />
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label class="block text-[10px] text-stone-500">Mínimo</label>
+                  <input type="number" step="0.1" id="prod-larg-min" required placeholder="38" class="w-full border rounded px-2 py-1 text-xs mt-0.5" />
+                </div>
+                <div>
+                  <label class="block text-[10px] text-stone-500">Máximo</label>
+                  <input type="number" step="0.1" id="prod-larg-max" required placeholder="60" class="w-full border rounded px-2 py-1 text-xs mt-0.5" />
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-white p-2.5 rounded-lg border border-stone-200 space-y-2">
+              <span class="block text-xs font-bold text-amber-800">Profundidade (cm)</span>
+              <div>
+                <label class="block text-[10px] font-semibold text-stone-500">Medida da Foto (Padrão)</label>
+                <input type="number" step="0.1" id="prod-prof-padrao" required placeholder="48" class="w-full border rounded px-2 py-1 text-xs mt-0.5 font-semibold" />
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label class="block text-[10px] text-stone-500">Mínimo</label>
+                  <input type="number" step="0.1" id="prod-prof-min" required placeholder="40" class="w-full border rounded px-2 py-1 text-xs mt-0.5" />
+                </div>
+                <div>
+                  <label class="block text-[10px] text-stone-500">Máximo</label>
+                  <input type="number" step="0.1" id="prod-prof-max" required placeholder="65" class="w-full border rounded px-2 py-1 text-xs mt-0.5" />
+                </div>
+              </div>
+            </div>
           </div>
-          <div>
-            <label class="block text-[11px] font-semibold text-stone-600">Preço Base (R$)</label>
-            <input type="number" step="0.01" id="prod-preco" required placeholder="890.00" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+        </div>
+
+        <div class="bg-stone-50 border border-stone-200 rounded-xl p-3.5 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h5 class="text-xs font-bold text-stone-800 uppercase">2. Cotas Técnicas / Peças Conectivas (Opcional)</h5>
+              <p class="text-[11px] text-stone-500">Adicione medidas internas e defina se o cliente pode alterá-las.</p>
+            </div>
+            <button type="button" id="btn-add-cota" class="text-xs bg-stone-900 hover:bg-stone-800 text-white font-semibold px-3 py-1.5 rounded-lg transition">
+              + Adicionar Medida
+            </button>
           </div>
-          <div>
-            <label class="block text-[11px] font-semibold text-stone-600">Prazo (dias)</label>
-            <input type="number" id="prod-prazo" required placeholder="15" class="w-full border rounded-lg px-3 py-2 text-sm mt-1" />
+          <div id="lista-cotas-marc" class="space-y-2"></div>
+        </div>
+
+        <div class="bg-amber-50/60 border border-amber-200 rounded-xl p-3.5 space-y-3">
+          <h5 class="text-xs font-bold text-amber-900 uppercase">3. Precificação e Prazo de Fabricação</h5>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-stone-700">Preço Base da Foto (R$)</label>
+              <input type="number" step="0.01" id="prod-preco" required placeholder="450.00" class="w-full border rounded-lg px-3 py-2 text-sm mt-1 bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-stone-700">Prazo de Entrega (dias)</label>
+              <input type="number" id="prod-prazo" required placeholder="15" class="w-full border rounded-lg px-3 py-2 text-sm mt-1 bg-white" />
+            </div>
+            <div>
+              <label class="flex items-center gap-1.5 text-[11px] font-semibold text-stone-700 cursor-pointer">
+                <input type="checkbox" id="chk-usar-taxa-cm" class="accent-amber-600" />
+                <span>Taxa fixa por cm (R$)</span>
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                id="prod-taxa-cm"
+                disabled
+                placeholder="Automático (volumétrico)"
+                class="w-full border rounded-lg px-3 py-2 text-sm mt-1 bg-stone-100 text-stone-500 disabled:cursor-not-allowed"
+              />
+            </div>
           </div>
         </div>
 
@@ -315,13 +390,11 @@
         <p id="marc-prod-msg" class="text-xs text-center font-medium"></p>
       </form>
 
-      <!-- Aba 2: Meus Móveis (Isolamento Multi-Tenant) -->
       <div id="box-marc-produtos" class="mt-4 hidden space-y-2.5">
         <p class="text-xs text-stone-500">Exibindo exclusivamente os móveis vinculados à sua marcenaria:</p>
         <div id="lista-marc-produtos" class="space-y-2"></div>
       </div>
 
-      <!-- Aba 3: Pedidos JIT da Marcenaria -->
       <div id="box-marc-pedidos" class="mt-4 hidden space-y-2.5">
         <p class="text-xs text-stone-500">Pedidos confirmados da sua oficina (avançar fila de produção JIT):</p>
         <div id="lista-marc-pedidos" class="space-y-2"></div>
@@ -329,7 +402,7 @@
     </div>
   </div>
 
-  <!-- MODAL 4: VISUALIZADOR 3D COM IA -->
+  <!-- MODAL 4: VISUALIZADOR 3D -->
   <div id="modal-3d" class="fixed inset-0 bg-black/75 hidden items-center justify-center z-50 p-4">
     <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl">
       <div class="flex justify-between items-center border-b pb-3">
@@ -341,8 +414,7 @@
       </div>
 
       <div id="loading-3d" class="py-12 text-center hidden">
-        <p class="text-sm font-semibold text-amber-700 animate-pulse">Processando imagens com IA Generativa 3D...</p>
-        <p class="text-xs text-stone-500 mt-1">Reconstruindo malha tridimensional a partir dos ângulos enviados</p>
+        <p class="text-sm font-semibold text-amber-700 animate-pulse">Carregando visualização 3D...</p>
       </div>
 
       <div id="container-viewer-3d" class="mt-4 bg-stone-100 rounded-xl overflow-hidden border border-stone-200">
@@ -358,7 +430,117 @@
       </div>
     </div>
   </div>
-  
+
+  <!-- MODAL 5: VISUALIZAR PRODUTO & GALERIA DE FOTOS (CARRINHO E CATÁLOGO) -->
+  <div id="modal-detalhes-produto" class="fixed inset-0 bg-black/75 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b pb-3">
+        <div>
+          <span id="detalhe-badge-origem" class="text-[11px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full">
+            Galeria do Produto
+          </span>
+          <h3 id="detalhe-titulo" class="text-xl font-bold text-stone-900 mt-1">Nome do Móvel</h3>
+        </div>
+        <button id="fechar-detalhes-produto" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none">&times;</button>
+      </div>
+
+      <!-- Container Dividido: Esquerda (Galeria + 3D) | Direita (Especificações Escolhidas) -->
+      <div class="mt-5 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+        <!-- Canto Esquerdo: Carrossel de Imagens + Botão 3D -->
+        <div class="md:col-span-7 space-y-3">
+          <div class="relative bg-stone-100 rounded-2xl border border-stone-200 overflow-hidden h-80 flex items-center justify-center">
+            <img id="detalhe-img-principal" src="" alt="Foto do produto" class="w-full h-full object-contain" />
+
+            <!-- Seta Anterior -->
+            <button
+              type="button"
+              id="btn-foto-anterior"
+              class="absolute left-3 top-1/2 -translate-y-1/2 bg-stone-900/80 hover:bg-stone-900 text-white w-9 h-9 rounded-full flex items-center justify-center text-lg font-bold shadow transition"
+              title="Foto anterior"
+            >
+              ‹
+            </button>
+
+            <!-- Seta Próxima -->
+            <button
+              type="button"
+              id="btn-foto-proxima"
+              class="absolute right-3 top-1/2 -translate-y-1/2 bg-stone-900/80 hover:bg-stone-900 text-white w-9 h-9 rounded-full flex items-center justify-center text-lg font-bold shadow transition"
+              title="Próxima foto"
+            >
+              ›
+            </button>
+
+            <!-- Contador de Fotos -->
+            <span id="detalhe-contador-fotos" class="absolute bottom-3 left-3 bg-black/75 text-white text-xs px-2.5 py-1 rounded-lg">
+              1 / 1
+            </span>
+
+            <!-- Botão Visualização 3D -->
+            <button
+              type="button"
+              id="btn-detalhe-ver-3d"
+              class="absolute bottom-3 right-3 bg-stone-900 hover:bg-amber-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow transition"
+            >
+              🧊 Visualizar em 3D
+            </button>
+          </div>
+
+          <!-- Miniaturas -->
+          <div id="detalhe-miniaturas" class="flex gap-2 overflow-x-auto pb-1"></div>
+        </div>
+
+        <!-- Canto Direito: Informações do Móvel Escolhido -->
+        <div class="md:col-span-5 bg-stone-50 border border-stone-200 rounded-2xl p-5 space-y-4">
+          <div>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-stone-500">Ficha Técnica & Configuração</h4>
+            <p id="detalhe-descricao" class="text-xs text-stone-600 mt-1"></p>
+          </div>
+
+          <div class="space-y-2.5 border-t border-stone-200 pt-3 text-sm">
+            <div class="flex justify-between">
+              <span class="text-stone-500">Acabamento / Material:</span>
+              <strong id="detalhe-material" class="text-stone-900 text-right"></strong>
+            </div>
+
+            <div class="bg-white border border-stone-200 rounded-xl p-3 space-y-1.5">
+              <span class="block text-[11px] font-bold uppercase text-amber-800">Dimensões Configuradas</span>
+              <div class="grid grid-cols-3 gap-2 text-center pt-1">
+                <div class="bg-stone-50 rounded-lg p-1.5">
+                  <span class="block text-[10px] text-stone-400">Altura</span>
+                  <strong id="detalhe-altura" class="text-xs text-stone-900">-- cm</strong>
+                </div>
+                <div class="bg-stone-50 rounded-lg p-1.5">
+                  <span class="block text-[10px] text-stone-400">Largura</span>
+                  <strong id="detalhe-largura" class="text-xs text-stone-900">-- cm</strong>
+                </div>
+                <div class="bg-stone-50 rounded-lg p-1.5">
+                  <span class="block text-[10px] text-stone-400">Profund.</span>
+                  <strong id="detalhe-profundidade" class="text-xs text-stone-900">-- cm</strong>
+                </div>
+              </div>
+            </div>
+
+            <div id="detalhe-box-cotas" class="hidden bg-white border border-stone-200 rounded-xl p-3 space-y-1">
+              <span class="block text-[11px] font-bold uppercase text-stone-500">Cotas Técnicas</span>
+              <div id="detalhe-lista-cotas" class="space-y-1 text-xs"></div>
+            </div>
+
+            <div id="detalhe-box-qtd" class="flex justify-between">
+              <span class="text-stone-500">Quantidade:</span>
+              <strong id="detalhe-quantidade" class="text-stone-900">1 un.</strong>
+            </div>
+          </div>
+
+          <div class="border-t border-stone-200 pt-3 flex items-center justify-between">
+            <span class="text-xs font-semibold text-stone-500 uppercase">Valor do Item</span>
+            <span id="detalhe-preco" class="text-2xl font-extrabold text-amber-700">R$ 0,00</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

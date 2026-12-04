@@ -14,7 +14,11 @@ let gatewayTxAtual = null;
 let itensVisuaisCarrinho = [];
 let produtosCurtidosUsuario = new Set();
 
-// Helper para requisições autenticadas com Bearer Token
+// Estado do Modal de Galeria / Visualização Detalhada
+let galeriaAtualUrls = [];
+let galeriaIndiceAtual = 0;
+let galeriaProdutoAtual = null;
+
 function headersAuth() {
   return {
     "Content-Type": "application/json",
@@ -134,6 +138,7 @@ document.getElementById("fechar-auth").addEventListener("click", () => fecharMod
 document.getElementById("fechar-carrinho").addEventListener("click", () => fecharModal("modal-carrinho"));
 document.getElementById("fechar-marceneiro").addEventListener("click", () => fecharModal("modal-marceneiro"));
 document.getElementById("fechar-3d").addEventListener("click", () => fecharModal("modal-3d"));
+document.getElementById("fechar-detalhes-produto").addEventListener("click", () => fecharModal("modal-detalhes-produto"));
 
 const tabLogin = document.getElementById("tab-login");
 const tabCadastro = document.getElementById("tab-cadastro");
@@ -190,6 +195,7 @@ formLogin.addEventListener("submit", async (e) => {
     atualizarHeaderUsuario();
     await carregarCurtidasUsuario();
     renderizarProdutos();
+    await sincronizarCarrinhoDoBanco(false);
     fecharModal("modal-auth");
   } else {
     msg.textContent = data.detail || "Falha no login.";
@@ -247,7 +253,162 @@ formCadastro.addEventListener("submit", async (e) => {
 });
 
 // ========================
-// 3. PAINEL DO MARCENEIRO (MULTI-TENANT RBAC)
+// 3. VISUALIZADOR DE PRODUTO & GALERIA MULTI-ÂNGULO
+// ========================
+async function abrirVisualizador3D(produto) {
+  if (!produto || !produto.id) return;
+  document.getElementById("titulo-modal-3d").textContent = `${produto.nome} — Visão 3D`;
+  document.getElementById("loading-3d").classList.remove("hidden");
+  document.getElementById("container-viewer-3d").classList.add("hidden");
+  abrirModal("modal-3d");
+
+  const res3d = await fetch(`${API_URL}/catalogo/produtos/${produto.id}/gerar-3d`, { method: "POST" });
+  const data3d = await res3d.json();
+
+  document.getElementById("loading-3d").classList.add("hidden");
+  if (!res3d.ok) {
+    alert(data3d.detail || "Erro ao gerar visualização 3D.");
+    fecharModal("modal-3d");
+    return;
+  }
+
+  const urlFinal = data3d.modelo_3d_url.startsWith("http")
+    ? data3d.modelo_3d_url
+    : `${API_URL}${data3d.modelo_3d_url}`;
+
+  document.getElementById("subtitulo-modal-3d").textContent =
+    `Gerado a partir de ${data3d.imagens_analisadas} foto(s)`;
+  document.getElementById("viewer-3d-element").setAttribute("src", urlFinal);
+  document.getElementById("container-viewer-3d").classList.remove("hidden");
+}
+
+function atualizarSlideGaleria() {
+  const imgPrincipal = document.getElementById("detalhe-img-principal");
+  const contador = document.getElementById("detalhe-contador-fotos");
+  const miniaturas = document.getElementById("detalhe-miniaturas");
+
+  if (galeriaAtualUrls.length === 0) {
+    imgPrincipal.src = "https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=600&q=80";
+    contador.textContent = "0 / 0";
+    miniaturas.innerHTML = "";
+    return;
+  }
+
+  imgPrincipal.src = galeriaAtualUrls[galeriaIndiceAtual];
+  contador.textContent = `${galeriaIndiceAtual + 1} / ${galeriaAtualUrls.length}`;
+
+  miniaturas.innerHTML = galeriaAtualUrls.map((url, idx) => `
+    <button
+      type="button"
+      data-idx="${idx}"
+      class="btn-miniatura w-16 h-16 rounded-lg overflow-hidden border-2 flex-shrink-0 transition ${
+        idx === galeriaIndiceAtual ? "border-amber-600 ring-2 ring-amber-300" : "border-stone-200 opacity-70 hover:opacity-100"
+      }"
+    >
+      <img src="${url}" class="w-full h-full object-cover" />
+    </button>
+  `).join("");
+
+  miniaturas.querySelectorAll(".btn-miniatura").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      galeriaIndiceAtual = Number(btn.dataset.idx);
+      atualizarSlideGaleria();
+    });
+  });
+}
+
+document.getElementById("btn-foto-anterior").addEventListener("click", () => {
+  if (galeriaAtualUrls.length <= 1) return;
+  galeriaIndiceAtual = (galeriaIndiceAtual - 1 + galeriaAtualUrls.length) % galeriaAtualUrls.length;
+  atualizarSlideGaleria();
+});
+
+document.getElementById("btn-foto-proxima").addEventListener("click", () => {
+  if (galeriaAtualUrls.length <= 1) return;
+  galeriaIndiceAtual = (galeriaIndiceAtual + 1) % galeriaAtualUrls.length;
+  atualizarSlideGaleria();
+});
+
+document.getElementById("btn-detalhe-ver-3d").addEventListener("click", () => {
+  if (galeriaProdutoAtual) {
+    abrirVisualizador3D(galeriaProdutoAtual);
+  }
+});
+
+function abrirDetalhesProduto(produto, configEscolhida = null) {
+  galeriaProdutoAtual = produto;
+  galeriaIndiceAtual = 0;
+
+  const urls = produto.imagens_urls && produto.imagens_urls.length > 0
+    ? produto.imagens_urls.map((u) => (u.startsWith("http") ? u : `${API_URL}${u}`))
+    : ["https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=600&q=80"];
+  galeriaAtualUrls = urls;
+
+  document.getElementById("detalhe-badge-origem").textContent = configEscolhida
+    ? "Item Configurado no Carrinho"
+    : "Galeria & Ficha Técnica";
+  document.getElementById("detalhe-titulo").textContent = produto.nome;
+  document.getElementById("detalhe-descricao").textContent = produto.descricao || "Móvel sob medida com corte automatizado.";
+
+  if (configEscolhida) {
+    document.getElementById("detalhe-material").textContent = configEscolhida.material_escolhido;
+    document.getElementById("detalhe-altura").textContent = `${configEscolhida.altura_cm} cm`;
+    document.getElementById("detalhe-largura").textContent = `${configEscolhida.largura_cm} cm`;
+    document.getElementById("detalhe-profundidade").textContent = `${configEscolhida.profundidade_cm} cm`;
+    document.getElementById("detalhe-quantidade").textContent = `${configEscolhida.quantidade} un.`;
+    document.getElementById("detalhe-box-qtd").classList.remove("hidden");
+    document.getElementById("detalhe-preco").textContent = Number(configEscolhida.preco_unitario).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL"
+    });
+
+    const cotas = configEscolhida.medidas_adicionais || [];
+    const boxCotas = document.getElementById("detalhe-box-cotas");
+    if (cotas.length > 0) {
+      boxCotas.classList.remove("hidden");
+      document.getElementById("detalhe-lista-cotas").innerHTML = cotas.map((c) => `
+        <div class="flex justify-between">
+          <span class="text-stone-600">${c.nome}:</span>
+          <strong class="text-stone-900">${c.valor_cm} cm</strong>
+        </div>
+      `).join("");
+    } else {
+      boxCotas.classList.add("hidden");
+    }
+  } else {
+    document.getElementById("detalhe-material").textContent = produto.material_base;
+    document.getElementById("detalhe-altura").textContent = `${produto.altura_padrao_cm} cm`;
+    document.getElementById("detalhe-largura").textContent = `${produto.largura_padrao_cm} cm`;
+    document.getElementById("detalhe-profundidade").textContent = `${produto.profundidade_padrao_cm} cm`;
+    document.getElementById("detalhe-box-qtd").classList.add("hidden");
+    document.getElementById("detalhe-preco").textContent = calcularPreco3D(
+      produto,
+      Number(produto.altura_padrao_cm),
+      Number(produto.largura_padrao_cm),
+      Number(produto.profundidade_padrao_cm)
+    );
+
+    const cotas = produto.medidas_adicionais || [];
+    const boxCotas = document.getElementById("detalhe-box-cotas");
+    if (cotas.length > 0) {
+      boxCotas.classList.remove("hidden");
+      document.getElementById("detalhe-lista-cotas").innerHTML = cotas.map((c) => `
+        <div class="flex justify-between">
+          <span class="text-stone-600">${c.nome}:</span>
+          <strong class="text-stone-900">${c.padrao_cm} cm ${c.editavel ? "" : "🔒"}</strong>
+        </div>
+      `).join("");
+    } else {
+      boxCotas.classList.add("hidden");
+    }
+  }
+
+  atualizarSlideGaleria();
+  abrirModal("modal-detalhes-produto");
+}
+
+// ========================
+// 4. PAINEL DO MARCENEIRO
 // ========================
 const tabMarcNovo = document.getElementById("tab-marc-novo");
 const tabMarcProdutos = document.getElementById("tab-marc-produtos");
@@ -255,6 +416,57 @@ const tabMarcPedidos = document.getElementById("tab-marc-pedidos");
 const formProdutoMarc = document.getElementById("form-produto-marc");
 const boxMarcProdutos = document.getElementById("box-marc-produtos");
 const boxMarcPedidos = document.getElementById("box-marc-pedidos");
+const listaCotasMarc = document.getElementById("lista-cotas-marc");
+const chkUsarTaxaCm = document.getElementById("chk-usar-taxa-cm");
+const inputTaxaCm = document.getElementById("prod-taxa-cm");
+
+chkUsarTaxaCm.addEventListener("change", () => {
+  if (chkUsarTaxaCm.checked) {
+    inputTaxaCm.disabled = false;
+    inputTaxaCm.className = "w-full border border-amber-400 rounded-lg px-3 py-2 text-sm mt-1 bg-white text-stone-900 font-semibold";
+    inputTaxaCm.placeholder = "Ex: 3.50";
+    inputTaxaCm.focus();
+  } else {
+    inputTaxaCm.disabled = true;
+    inputTaxaCm.value = "";
+    inputTaxaCm.className = "w-full border rounded-lg px-3 py-2 text-sm mt-1 bg-stone-100 text-stone-500 disabled:cursor-not-allowed";
+    inputTaxaCm.placeholder = "Automático (volumétrico)";
+  }
+});
+
+function adicionarLinhaCotaTecnica(cota = null) {
+  const row = document.createElement("div");
+  row.className = "cota-row bg-white border border-stone-200 rounded-lg p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end";
+  row.innerHTML = `
+    <div class="sm:col-span-4">
+      <label class="block text-[10px] font-semibold text-stone-500">Nome da Peça / Cota</label>
+      <input type="text" class="cota-nome w-full border rounded px-2 py-1 text-xs mt-0.5" placeholder="Ex: Travessa dos pés" value="${cota ? cota.nome : ""}" required />
+    </div>
+    <div class="sm:col-span-2">
+      <label class="block text-[10px] font-semibold text-stone-500">Padrão (cm)</label>
+      <input type="number" step="0.1" class="cota-padrao w-full border rounded px-2 py-1 text-xs mt-0.5" placeholder="45" value="${cota ? cota.padrao_cm : ""}" required />
+    </div>
+    <div class="sm:col-span-2">
+      <label class="block text-[10px] font-semibold text-stone-500">Mín (cm)</label>
+      <input type="number" step="0.1" class="cota-min w-full border rounded px-2 py-1 text-xs mt-0.5" placeholder="40" value="${cota ? cota.min_cm : ""}" required />
+    </div>
+    <div class="sm:col-span-2">
+      <label class="block text-[10px] font-semibold text-stone-500">Máx (cm)</label>
+      <input type="number" step="0.1" class="cota-max w-full border rounded px-2 py-1 text-xs mt-0.5" placeholder="50" value="${cota ? cota.max_cm : ""}" required />
+    </div>
+    <div class="sm:col-span-2 flex items-center justify-between gap-1 pb-1">
+      <label class="flex items-center gap-1 text-[10px] font-bold text-stone-700 cursor-pointer" title="Impede que o cliente edite esta medida">
+        <input type="checkbox" class="cota-nao-editavel accent-red-600" ${cota && cota.editavel === false ? "checked" : ""} />
+        <span>Não editável</span>
+      </label>
+      <button type="button" class="btn-rem-cota text-red-500 hover:text-red-700 font-bold text-sm px-1" title="Remover">&times;</button>
+    </div>
+  `;
+  row.querySelector(".btn-rem-cota").addEventListener("click", () => row.remove());
+  listaCotasMarc.appendChild(row);
+}
+
+document.getElementById("btn-add-cota").addEventListener("click", () => adicionarLinhaCotaTecnica());
 
 function alternarAbaMarceneiro(aba) {
   formProdutoMarc.classList.add("hidden");
@@ -283,12 +495,28 @@ tabMarcNovo.addEventListener("click", () => alternarAbaMarceneiro("novo"));
 tabMarcProdutos.addEventListener("click", () => alternarAbaMarceneiro("produtos"));
 tabMarcPedidos.addEventListener("click", () => alternarAbaMarceneiro("pedidos"));
 
-function abrirPainelMarceneiro() {
+async function abrirPainelMarceneiro() {
   if (!usuarioLogado || usuarioLogado.perfil !== "MARCENEIRO") return;
-  document.getElementById("marc-info-id").textContent = `Marcenaria vinculada: ${usuarioLogado.marcenaria_id || "Não vinculada"}`;
+  const infoEl = document.getElementById("marc-info-id");
+  infoEl.textContent = "Carregando oficina...";
+
   resetarFormProdutoMarc();
   alternarAbaMarceneiro("novo");
   abrirModal("modal-marceneiro");
+
+  if (usuarioLogado.marcenaria_id) {
+    try {
+      const res = await fetch(`${API_URL}/catalogo/marcenarias/${usuarioLogado.marcenaria_id}`);
+      if (res.ok) {
+        const marc = await res.json();
+        infoEl.textContent = `Oficina: ${marc.nome_fantasia} (${marc.cidade})`;
+        return;
+      }
+    } catch (e) {
+      console.error("Erro ao buscar dados da marcenaria:", e);
+    }
+  }
+  infoEl.textContent = "Oficina não vinculada ao perfil";
 }
 
 function resetarFormProdutoMarc() {
@@ -297,7 +525,10 @@ function resetarFormProdutoMarc() {
   document.getElementById("btn-salvar-prod").textContent = "Publicar no Catálogo";
   document.getElementById("btn-cancelar-edicao").classList.add("hidden");
   document.getElementById("marc-prod-msg").textContent = "";
+  listaCotasMarc.innerHTML = "";
   formProdutoMarc.reset();
+  chkUsarTaxaCm.checked = false;
+  chkUsarTaxaCm.dispatchEvent(new Event("change"));
 }
 
 document.getElementById("btn-cancelar-edicao").addEventListener("click", resetarFormProdutoMarc);
@@ -312,13 +543,13 @@ formProdutoMarc.addEventListener("submit", async (e) => {
 
   if (!editId && arquivosInput && arquivosInput.files.length === 0) {
     msg.className = "text-xs text-center font-semibold text-red-600";
-    msg.textContent = "Regra RN03: Selecione ao menos 1 foto do móvel (máx. 10).";
+    msg.textContent = "Selecione ao menos 1 foto do móvel (máx. 10).";
     return;
   }
 
   if (arquivosInput && arquivosInput.files.length > 10) {
     msg.className = "text-xs text-center font-semibold text-red-600";
-    msg.textContent = "Regra RN03: Máximo de 10 fotos por produto.";
+    msg.textContent = "Máximo de 10 fotos por produto.";
     return;
   }
 
@@ -327,13 +558,44 @@ formProdutoMarc.addEventListener("submit", async (e) => {
     ? opcionaisRaw.split(",").map((s) => s.trim()).filter(Boolean)
     : [];
 
+  const medidasAdicionais = [];
+  document.querySelectorAll(".cota-row").forEach((row) => {
+    const nome = row.querySelector(".cota-nome").value.trim();
+    const padrao = Number(row.querySelector(".cota-padrao").value);
+    const min = Number(row.querySelector(".cota-min").value);
+    const max = Number(row.querySelector(".cota-max").value);
+    const naoEditavel = row.querySelector(".cota-nao-editavel").checked;
+    if (nome) {
+      medidasAdicionais.push({
+        nome,
+        padrao_cm: padrao,
+        min_cm: min,
+        max_cm: max,
+        editavel: !naoEditavel
+      });
+    }
+  });
+
+  const taxaPorCm = chkUsarTaxaCm.checked && inputTaxaCm.value !== ""
+    ? Number(inputTaxaCm.value)
+    : null;
+
   const payload = {
     nome: document.getElementById("prod-nome").value,
     descricao: document.getElementById("prod-desc").value || null,
     material_base: document.getElementById("prod-mat-base").value,
     materiais_opcionais: opcionais,
-    medida_min_cm: Number(document.getElementById("prod-min").value),
-    medida_max_cm: Number(document.getElementById("prod-max").value),
+    altura_padrao_cm: Number(document.getElementById("prod-alt-padrao").value),
+    altura_min_cm: Number(document.getElementById("prod-alt-min").value),
+    altura_max_cm: Number(document.getElementById("prod-alt-max").value),
+    largura_padrao_cm: Number(document.getElementById("prod-larg-padrao").value),
+    largura_min_cm: Number(document.getElementById("prod-larg-min").value),
+    largura_max_cm: Number(document.getElementById("prod-larg-max").value),
+    profundidade_padrao_cm: Number(document.getElementById("prod-prof-padrao").value),
+    profundidade_min_cm: Number(document.getElementById("prod-prof-min").value),
+    profundidade_max_cm: Number(document.getElementById("prod-prof-max").value),
+    medidas_adicionais: medidasAdicionais,
+    taxa_por_cm: taxaPorCm,
     preco_base: Number(document.getElementById("prod-preco").value),
     prazo_entrega_dias: Number(document.getElementById("prod-prazo").value)
   };
@@ -352,7 +614,7 @@ formProdutoMarc.addEventListener("submit", async (e) => {
   const data = await res.json();
   if (!res.ok) {
     msg.className = "text-xs text-center font-semibold text-red-600";
-    msg.textContent = data.detail || "Erro ao salvar produto (verifique seu token JWT).";
+    msg.textContent = Array.isArray(data.detail) ? data.detail[0].msg : (data.detail || "Erro ao salvar produto.");
     return;
   }
 
@@ -401,12 +663,19 @@ async function carregarProdutosDaMinhaMarcenaria() {
 
   lista.innerHTML = "";
   meusProdutos.forEach((p) => {
+    const modoPreco = p.taxa_por_cm !== null && p.taxa_por_cm !== undefined
+      ? `R$ ${Number(p.taxa_por_cm).toFixed(2)}/cm`
+      : "Volumétrico Auto";
+
     const item = document.createElement("div");
     item.className = "flex items-center justify-between bg-stone-50 border border-stone-200 p-3 rounded-xl";
     item.innerHTML = `
       <div>
         <p class="text-sm font-bold text-stone-900">${p.nome}</p>
-        <p class="text-xs text-stone-500">${p.material_base} • ${p.medida_min_cm}–${p.medida_max_cm} cm • R$ ${Number(p.preco_base).toFixed(2)}</p>
+        <p class="text-xs text-stone-500">
+          Foto: ${p.altura_padrao_cm}×${p.largura_padrao_cm}×${p.profundidade_padrao_cm} cm •
+          Base: R$ ${Number(p.preco_base).toFixed(2)} (${modoPreco})
+        </p>
       </div>
       <button class="btn-editar-prod text-xs bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 rounded-lg">
         Editar
@@ -424,10 +693,33 @@ async function carregarProdutosDaMinhaMarcenaria() {
       document.getElementById("prod-desc").value = p.descricao || "";
       document.getElementById("prod-mat-base").value = p.material_base;
       document.getElementById("prod-mat-opc").value = (p.materiais_opcionais || []).join(", ");
-      document.getElementById("prod-min").value = p.medida_min_cm;
-      document.getElementById("prod-max").value = p.medida_max_cm;
+
+      document.getElementById("prod-alt-padrao").value = p.altura_padrao_cm;
+      document.getElementById("prod-alt-min").value = p.altura_min_cm;
+      document.getElementById("prod-alt-max").value = p.altura_max_cm;
+
+      document.getElementById("prod-larg-padrao").value = p.largura_padrao_cm;
+      document.getElementById("prod-larg-min").value = p.largura_min_cm;
+      document.getElementById("prod-larg-max").value = p.largura_max_cm;
+
+      document.getElementById("prod-prof-padrao").value = p.profundidade_padrao_cm;
+      document.getElementById("prod-prof-min").value = p.profundidade_min_cm;
+      document.getElementById("prod-prof-max").value = p.profundidade_max_cm;
+
       document.getElementById("prod-preco").value = p.preco_base;
       document.getElementById("prod-prazo").value = p.prazo_entrega_dias;
+
+      if (p.taxa_por_cm !== null && p.taxa_por_cm !== undefined) {
+        chkUsarTaxaCm.checked = true;
+        chkUsarTaxaCm.dispatchEvent(new Event("change"));
+        inputTaxaCm.value = p.taxa_por_cm;
+      } else {
+        chkUsarTaxaCm.checked = false;
+        chkUsarTaxaCm.dispatchEvent(new Event("change"));
+      }
+
+      listaCotasMarc.innerHTML = "";
+      (p.medidas_adicionais || []).forEach((c) => adicionarLinhaCotaTecnica(c));
     });
 
     lista.appendChild(item);
@@ -444,7 +736,7 @@ async function carregarPedidosDaMinhaMarcenaria() {
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    lista.innerHTML = `<p class="text-xs text-red-600">${err.detail || "Erro ao carregar pedidos (faça login novamente)."}</p>`;
+    lista.innerHTML = `<p class="text-xs text-red-600">${err.detail || "Erro ao carregar pedidos."}</p>`;
     return;
   }
 
@@ -495,15 +787,58 @@ async function carregarPedidosDaMinhaMarcenaria() {
 }
 
 // ========================
-// 4. CATÁLOGO PARAMÉTRICO
+// 5. CATÁLOGO PARAMÉTRICO
 // ========================
-function calcularPreco(produto, larguraCm) {
-  const min = Number(produto.medida_min_cm);
-  const base = Number(produto.preco_base);
-  const proporcao = min > 0 ? larguraCm / min : 1;
-  let total = base * proporcao;
-  if (toggleClube.checked) total *= 0.9;
-  return total.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+function clamp(val, min, max) {
+  return Math.round(Math.max(min, Math.min(max, val)) * 10) / 10;
+}
+
+function obterPredefinicoes(prod) {
+  const a0 = Number(prod.altura_padrao_cm);
+  const l0 = Number(prod.largura_padrao_cm);
+  const p0 = Number(prod.profundidade_padrao_cm);
+
+  return {
+    compacto: {
+      altura: clamp(a0 * 0.85, Number(prod.altura_min_cm), Number(prod.altura_max_cm)),
+      largura: clamp(l0 * 0.85, Number(prod.largura_min_cm), Number(prod.largura_max_cm)),
+      profundidade: clamp(p0 * 0.85, Number(prod.profundidade_min_cm), Number(prod.profundidade_max_cm))
+    },
+    padrao: {
+      altura: a0,
+      largura: l0,
+      profundidade: p0
+    },
+    amplo: {
+      altura: clamp(a0 * 1.15, Number(prod.altura_min_cm), Number(prod.altura_max_cm)),
+      largura: clamp(l0 * 1.15, Number(prod.largura_min_cm), Number(prod.largura_max_cm)),
+      profundidade: clamp(p0 * 1.15, Number(prod.profundidade_min_cm), Number(prod.profundidade_max_cm))
+    }
+  };
+}
+
+function calcularPreco3D(prod, alturaCm, larguraCm, profundidadeCm) {
+  const base = Number(prod.preco_base);
+  const a0 = Number(prod.altura_padrao_cm);
+  const l0 = Number(prod.largura_padrao_cm);
+  const p0 = Number(prod.profundidade_padrao_cm);
+
+  let precoMovel = base;
+
+  if (prod.taxa_por_cm !== null && prod.taxa_por_cm !== undefined) {
+    const taxa = Number(prod.taxa_por_cm);
+    const deltaCm = (alturaCm - a0) + (larguraCm - l0) + (profundidadeCm - p0);
+    precoMovel = Math.max(base * 0.70, base + deltaCm * taxa);
+  } else {
+    const vol0 = a0 * l0 * p0;
+    const volEscolhido = alturaCm * larguraCm * profundidadeCm;
+    const fatorVol = vol0 > 0 ? volEscolhido / vol0 : 1;
+    const mult = 1 + (fatorVol - 1) * 0.65;
+    precoMovel = base * Math.max(0.70, mult);
+  }
+
+  if (toggleClube.checked) precoMovel *= 0.90;
+  return precoMovel.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
 async function carregarProdutos(termo = "") {
@@ -533,10 +868,9 @@ function renderizarProdutos() {
   gridProdutos.innerHTML = "";
 
   produtosCache.forEach((prod) => {
-    const min = Number(prod.medida_min_cm);
-    const max = Number(prod.medida_max_cm);
-    const larguraInicial = Math.round((min + max) / 2);
+    const presets = obterPredefinicoes(prod);
     const opcoesMaterial = [prod.material_base, ...(prod.materiais_opcionais || [])];
+    const cotasTecnicas = prod.medidas_adicionais || [];
 
     const fotoPrincipal = prod.imagens_urls && prod.imagens_urls.length > 0
       ? `${API_URL}${prod.imagens_urls[0]}`
@@ -549,7 +883,7 @@ function renderizarProdutos() {
       : "text-stone-500 hover:text-rose-600 border-stone-200";
 
     const card = document.createElement("article");
-    card.className = "bg-white border border-stone-200 rounded-2xl p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between";
+    card.className = "bg-white border border-stone-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between";
 
     card.innerHTML = `
       <div>
@@ -562,43 +896,99 @@ function renderizarProdutos() {
           </button>
         </div>
 
-        <div class="relative mt-3 rounded-xl overflow-hidden bg-stone-100 h-44 border border-stone-200">
-          <img src="${fotoPrincipal}" alt="${prod.nome}" class="w-full h-full object-cover" />
-          <span class="absolute bottom-2 left-2 bg-black/70 text-white text-[11px] px-2 py-0.5 rounded-md">
-            ${qtdFotos} foto(s)
-          </span>
+        <div class="relative mt-3 rounded-xl overflow-hidden bg-stone-100 h-44 border border-stone-200 group">
+          <img src="${fotoPrincipal}" alt="${prod.nome}" class="img-card-galeria w-full h-full object-cover cursor-pointer group-hover:scale-105 transition duration-300" />
+          <button type="button" class="btn-ver-fotos absolute bottom-2 left-2 bg-black/75 hover:bg-amber-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded-md shadow transition cursor-pointer">
+            📷 ${qtdFotos} foto(s)
+          </button>
           <button type="button" class="btn-ver-3d absolute bottom-2 right-2 bg-stone-900/90 hover:bg-amber-600 text-white text-xs font-semibold px-2.5 py-1 rounded-lg shadow transition">
             🧊 Ver em 3D
           </button>
         </div>
 
         <h4 class="text-lg font-bold text-stone-900 mt-3">${prod.nome}</h4>
-        <p class="text-sm text-stone-500 mt-1 line-clamp-2">${prod.descricao || "Móvel sob medida com corte automatizado."}</p>
+        <p class="text-xs text-stone-500 mt-1 line-clamp-2">${prod.descricao || "Móvel sob medida com corte automatizado."}</p>
 
-        <div class="mt-4">
-          <label class="block text-xs font-semibold text-stone-600 uppercase mb-1">Acabamento / MDF</label>
-          <select class="select-material w-full border border-stone-300 rounded-lg px-3 py-2 text-sm bg-stone-50">
+        <div class="mt-3">
+          <label class="block text-[11px] font-semibold text-stone-600 uppercase mb-1">Acabamento / MDF</label>
+          <select class="select-material w-full border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs bg-stone-50">
             ${opcoesMaterial.map((m) => `<option value="${m}">${m}</option>`).join("")}
           </select>
         </div>
 
-        <div class="mt-4 bg-stone-50 p-3.5 rounded-xl border border-stone-200">
-          <div class="flex justify-between text-xs font-semibold text-stone-700 mb-1">
-            <span>Largura Sob Medida</span>
-            <span class="label-largura text-amber-700 font-bold">${larguraInicial} cm</span>
+        <!-- Seleção Rápida (Compacto / Padrão / Amplo) -->
+        <div class="mt-3 bg-stone-50 p-3 rounded-xl border border-stone-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold text-stone-700 uppercase">Tamanho</span>
+            <label class="flex items-center gap-1 text-[10px] font-semibold text-amber-800 cursor-pointer">
+              <input type="checkbox" class="chk-proporcao accent-amber-600" checked />
+              <span>Manter proporção</span>
+            </label>
           </div>
-          <input type="range" min="${min}" max="${max}" value="${larguraInicial}" class="slider-largura w-full accent-amber-600 cursor-pointer" />
-          <div class="flex justify-between text-[11px] text-stone-400 mt-1">
-            <span>Mín: ${min} cm</span>
-            <span>Máx: ${max} cm</span>
+
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" data-preset="compacto" class="btn-preset py-1.5 px-2 rounded-lg text-xs font-semibold border border-stone-300 bg-white text-stone-700 hover:border-amber-500 transition">
+              Compacto
+            </button>
+            <button type="button" data-preset="padrao" class="btn-preset py-1.5 px-2 rounded-lg text-xs font-bold border border-amber-600 bg-amber-600 text-white transition">
+              Padrão
+            </button>
+            <button type="button" data-preset="amplo" class="btn-preset py-1.5 px-2 rounded-lg text-xs font-semibold border border-stone-300 bg-white text-stone-700 hover:border-amber-500 transition">
+              Amplo
+            </button>
           </div>
+
+          <!-- Ajuste Fino nos 3 Eixos -->
+          <div class="grid grid-cols-3 gap-2 pt-1">
+            <div>
+              <label class="block text-[10px] font-semibold text-stone-600">Altura (cm)</label>
+              <input type="number" step="0.5" min="${prod.altura_min_cm}" max="${prod.altura_max_cm}" value="${presets.padrao.altura}" class="inp-altura w-full border border-stone-300 rounded-lg px-2 py-1 text-xs font-bold bg-white mt-0.5" />
+              <span class="block text-[9px] text-stone-400 mt-0.5">${prod.altura_min_cm}–${prod.altura_max_cm}</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-stone-600">Largura (cm)</label>
+              <input type="number" step="0.5" min="${prod.largura_min_cm}" max="${prod.largura_max_cm}" value="${presets.padrao.largura}" class="inp-largura w-full border border-stone-300 rounded-lg px-2 py-1 text-xs font-bold bg-white mt-0.5" />
+              <span class="block text-[9px] text-stone-400 mt-0.5">${prod.largura_min_cm}–${prod.largura_max_cm}</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-stone-600">Profund. (cm)</label>
+              <input type="number" step="0.5" min="${prod.profundidade_min_cm}" max="${prod.profundidade_max_cm}" value="${presets.padrao.profundidade}" class="inp-profundidade w-full border border-stone-300 rounded-lg px-2 py-1 text-xs font-bold bg-white mt-0.5" />
+              <span class="block text-[9px] text-stone-400 mt-0.5">${prod.profundidade_min_cm}–${prod.profundidade_max_cm}</span>
+            </div>
+          </div>
+
+          <!-- Cotas Técnicas / Peças Conectivas -->
+          ${
+            cotasTecnicas.length > 0
+              ? `<div class="pt-2 border-t border-stone-200 space-y-1.5">
+                   <span class="block text-[10px] font-bold text-stone-500 uppercase">Especificações Técnicas</span>
+                   ${cotasTecnicas.map((c) => `
+                     <div class="flex items-center justify-between gap-2 text-xs">
+                       <span class="text-stone-700 truncate" title="${c.nome}">${c.nome}</span>
+                       ${
+                         c.editavel
+                           ? `<div class="flex items-center gap-1">
+                                <input type="number" step="0.5" min="${c.min_cm}" max="${c.max_cm}" value="${c.padrao_cm}" data-cota-nome="${c.nome}" class="inp-cota-tecnica w-16 border border-stone-300 rounded px-1.5 py-0.5 text-xs text-right bg-white font-semibold" />
+                                <span class="text-[10px] text-stone-400">cm</span>
+                              </div>`
+                           : `<span class="text-[11px] font-semibold text-stone-600 bg-stone-200/70 px-2 py-0.5 rounded" title="Medida estrutural fixa">
+                                🔒 ${c.padrao_cm} cm (Fixo)
+                              </span>`
+                       }
+                     </div>
+                   `).join("")}
+                 </div>`
+              : ""
+          }
         </div>
       </div>
 
-      <div class="mt-6 pt-4 border-t border-stone-100 flex items-center justify-between">
+      <div class="mt-4 pt-3 border-t border-stone-100 flex items-center justify-between">
         <div>
-          <span class="block text-xs text-stone-400">Valor estimado</span>
-          <span class="preco-display text-xl font-extrabold text-stone-900">${calcularPreco(prod, larguraInicial)}</span>
+          <span class="block text-[11px] text-stone-400">Valor estimado</span>
+          <span class="preco-display text-xl font-extrabold text-stone-900">
+            ${calcularPreco3D(prod, presets.padrao.altura, presets.padrao.largura, presets.padrao.profundidade)}
+          </span>
         </div>
         <button class="btn-encomendar bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition">
           Encomendar
@@ -606,42 +996,78 @@ function renderizarProdutos() {
       </div>
     `;
 
-    const slider = card.querySelector(".slider-largura");
-    const labelLargura = card.querySelector(".label-largura");
+    const inpAltura = card.querySelector(".inp-altura");
+    const inpLargura = card.querySelector(".inp-largura");
+    const inpProfundidade = card.querySelector(".inp-profundidade");
+    const chkProporcao = card.querySelector(".chk-proporcao");
     const precoDisplay = card.querySelector(".preco-display");
     const selectMaterial = card.querySelector(".select-material");
+    const botoesPreset = card.querySelectorAll(".btn-preset");
 
-    slider.addEventListener("input", (e) => {
-      const novaLargura = Number(e.target.value);
-      labelLargura.textContent = `${novaLargura} cm`;
-      precoDisplay.textContent = calcularPreco(prod, novaLargura);
+    function destacarBotaoPreset(ativo) {
+      botoesPreset.forEach((b) => {
+        if (b.dataset.preset === ativo) {
+          b.className = "btn-preset py-1.5 px-2 rounded-lg text-xs font-bold border border-amber-600 bg-amber-600 text-white transition";
+        } else {
+          b.className = "btn-preset py-1.5 px-2 rounded-lg text-xs font-semibold border border-stone-300 bg-white text-stone-700 hover:border-amber-500 transition";
+        }
+      });
+    }
+
+    function atualizarPrecoCard() {
+      const a = Number(inpAltura.value);
+      const l = Number(inpLargura.value);
+      const p = Number(inpProfundidade.value);
+      precoDisplay.textContent = calcularPreco3D(prod, a, l, p);
+    }
+
+    botoesPreset.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tipo = btn.dataset.preset;
+        const dims = presets[tipo];
+        inpAltura.value = dims.altura;
+        inpLargura.value = dims.largura;
+        inpProfundidade.value = dims.profundidade;
+        destacarBotaoPreset(tipo);
+        atualizarPrecoCard();
+      });
     });
 
-    card.querySelector(".btn-ver-3d").addEventListener("click", async () => {
-      document.getElementById("titulo-modal-3d").textContent = `${prod.nome} — Visão 3D`;
-      document.getElementById("loading-3d").classList.remove("hidden");
-      document.getElementById("container-viewer-3d").classList.add("hidden");
-      abrirModal("modal-3d");
+    function aoAlterarDimensao(eixoAlterado) {
+      destacarBotaoPreset("personalizado");
+      const a0 = Number(prod.altura_padrao_cm);
+      const l0 = Number(prod.largura_padrao_cm);
+      const p0 = Number(prod.profundidade_padrao_cm);
 
-      const res3d = await fetch(`${API_URL}/catalogo/produtos/${prod.id}/gerar-3d`, { method: "POST" });
-      const data3d = await res3d.json();
+      if (chkProporcao.checked) {
+        let ratio = 1;
+        if (eixoAlterado === "altura" && a0 > 0) ratio = Number(inpAltura.value) / a0;
+        if (eixoAlterado === "largura" && l0 > 0) ratio = Number(inpLargura.value) / l0;
+        if (eixoAlterado === "profundidade" && p0 > 0) ratio = Number(inpProfundidade.value) / p0;
 
-      document.getElementById("loading-3d").classList.add("hidden");
-      if (!res3d.ok) {
-        alert(data3d.detail || "Erro ao gerar visualização 3D.");
-        fecharModal("modal-3d");
-        return;
+        if (eixoAlterado !== "altura") {
+          inpAltura.value = clamp(a0 * ratio, Number(prod.altura_min_cm), Number(prod.altura_max_cm));
+        }
+        if (eixoAlterado !== "largura") {
+          inpLargura.value = clamp(l0 * ratio, Number(prod.largura_min_cm), Number(prod.largura_max_cm));
+        }
+        if (eixoAlterado !== "profundidade") {
+          inpProfundidade.value = clamp(p0 * ratio, Number(prod.profundidade_min_cm), Number(prod.profundidade_max_cm));
+        }
       }
+      atualizarPrecoCard();
+    }
 
-      const urlFinal = data3d.modelo_3d_url.startsWith("http")
-        ? data3d.modelo_3d_url
-        : `${API_URL}${data3d.modelo_3d_url}`;
+    inpAltura.addEventListener("input", () => aoAlterarDimensao("altura"));
+    inpLargura.addEventListener("input", () => aoAlterarDimensao("largura"));
+    inpProfundidade.addEventListener("input", () => aoAlterarDimensao("profundidade"));
 
-      document.getElementById("subtitulo-modal-3d").textContent =
-        `Gerado a partir de ${data3d.imagens_analisadas} foto(s) • Origem: ${data3d.origem}`;
-      document.getElementById("viewer-3d-element").setAttribute("src", urlFinal);
-      document.getElementById("container-viewer-3d").classList.remove("hidden");
-    });
+    // Abrir galeria ao clicar no botão "X foto(s)" ou na foto do card
+    card.querySelector(".btn-ver-fotos").addEventListener("click", () => abrirDetalhesProduto(prod, null));
+    card.querySelector(".img-card-galeria").addEventListener("click", () => abrirDetalhesProduto(prod, null));
+
+    // Abrir 3D direto do card
+    card.querySelector(".btn-ver-3d").addEventListener("click", () => abrirVisualizador3D(prod));
 
     card.querySelector(".btn-curtir").addEventListener("click", async () => {
       if (!usuarioLogado) {
@@ -668,7 +1094,22 @@ function renderizarProdutos() {
     });
 
     card.querySelector(".btn-encomendar").addEventListener("click", () => {
-      adicionarAoCarrinhoReal(prod, Number(slider.value), selectMaterial.value);
+      const medidasAdicionaisEscolhidas = [];
+      card.querySelectorAll(".inp-cota-tecnica").forEach((inp) => {
+        medidasAdicionaisEscolhidas.push({
+          nome: inp.dataset.cotaNome,
+          valor_cm: Number(inp.value)
+        });
+      });
+
+      adicionarAoCarrinhoReal(
+        prod,
+        Number(inpAltura.value),
+        Number(inpLargura.value),
+        Number(inpProfundidade.value),
+        medidasAdicionaisEscolhidas,
+        selectMaterial.value
+      );
     });
 
     gridProdutos.appendChild(card);
@@ -676,7 +1117,7 @@ function renderizarProdutos() {
 }
 
 // ==========================================
-// 5. CARRINHO, CHECKOUT E WEBHOOK MERCADO PAGO
+// 6. CARRINHO, VISUALIZAR ITEM & WEBHOOK
 // ==========================================
 async function sincronizarCarrinhoDoBanco(abrirModalApos = false) {
   if (!usuarioLogado) {
@@ -697,7 +1138,7 @@ async function sincronizarCarrinhoDoBanco(abrirModalApos = false) {
   }
 }
 
-async function adicionarAoCarrinhoReal(produto, larguraCm, materialEscolhido) {
+async function adicionarAoCarrinhoReal(produto, alturaCm, larguraCm, profundidadeCm, medidasAdicionais, materialEscolhido) {
   if (!usuarioLogado) {
     abrirModal("modal-auth");
     return;
@@ -706,9 +1147,10 @@ async function adicionarAoCarrinhoReal(produto, larguraCm, materialEscolhido) {
   const payload = {
     usuario_id: usuarioLogado.usuario_id,
     produto_id: produto.id,
-    altura_cm: 70,
+    altura_cm: alturaCm,
     largura_cm: larguraCm,
-    profundidade_cm: 40,
+    profundidade_cm: profundidadeCm,
+    medidas_adicionais: medidasAdicionais,
     material_escolhido: materialEscolhido,
     quantidade: 1,
     adicional_material: 0
@@ -743,23 +1185,55 @@ function renderizarCarrinhoModal(carrinhoData) {
     return;
   }
 
-  lista.innerHTML = carrinhoData.subpedidos.map((sub, idx) => `
-    <div class="border border-stone-200 rounded-xl p-3 bg-stone-50 space-y-2">
+  lista.innerHTML = "";
+  carrinhoData.subpedidos.forEach((sub, idx) => {
+    const blocoSub = document.createElement("div");
+    blocoSub.className = "border border-stone-200 rounded-xl p-3 bg-stone-50 space-y-2.5";
+
+    blocoSub.innerHTML = `
       <div class="flex justify-between items-center border-b border-stone-200 pb-1.5">
         <span class="text-xs font-bold text-amber-800 uppercase">Sub-pedido #${idx + 1} • ${sub.marcenaria_nome}</span>
         <span class="text-xs font-semibold text-stone-600">Subtotal: ${Number(sub.subtotal_marcenaria).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
       </div>
-      ${sub.itens.map((item) => `
-        <div class="flex justify-between items-center text-sm">
-          <div>
-            <p class="font-bold text-stone-900">${item.nome}</p>
-            <p class="text-xs text-stone-500">${item.largura_cm} cm • ${item.material_escolhido} (x${item.quantidade})</p>
-          </div>
-          <span class="font-bold text-stone-900">${Number(item.preco_unitario).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
+      <div class="itens-sub-container space-y-2"></div>
+    `;
+
+    const containerItens = blocoSub.querySelector(".itens-sub-container");
+    sub.itens.forEach((item) => {
+      const linhaItem = document.createElement("div");
+      linhaItem.className = "bg-white border border-stone-200 rounded-lg p-2.5 flex items-center justify-between gap-2 text-sm";
+
+      const dimsTexto = item.altura_cm && item.profundidade_cm
+        ? `${item.altura_cm}×${item.largura_cm}×${item.profundidade_cm} cm`
+        : `${item.largura_cm} cm`;
+
+      linhaItem.innerHTML = `
+        <div>
+          <p class="font-bold text-stone-900">${item.nome}</p>
+          <p class="text-xs text-stone-500">${dimsTexto} • ${item.material_escolhido} (x${item.quantidade})</p>
+          <button type="button" class="btn-visualizar-item-carrinho mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-0.5 rounded-md transition">
+            👁 Visualizar produto
+          </button>
         </div>
-      `).join("")}
-    </div>
-  `).join("");
+        <span class="font-bold text-stone-900">${Number(item.preco_unitario).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
+      `;
+
+      linhaItem.querySelector(".btn-visualizar-item-carrinho").addEventListener("click", () => {
+        const prodCompleto = produtosCache.find((p) => p.id === item.produto_id) || {
+          id: item.produto_id,
+          nome: item.nome,
+          descricao: "Item personalizado no carrinho.",
+          material_base: item.material_escolhido,
+          imagens_urls: item.imagens_urls || []
+        };
+        abrirDetalhesProduto(prodCompleto, item);
+      });
+
+      containerItens.appendChild(linhaItem);
+    });
+
+    lista.appendChild(blocoSub);
+  });
 
   const qtdMarc = carrinhoData.quantidade_marcenarias;
   const infoMulti = qtdMarc > 1 ? ` (${qtdMarc} marcenarias = ${qtdMarc} fretes)` : "";
