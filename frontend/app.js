@@ -9,15 +9,22 @@ const btnFiltrar = document.getElementById("btn-filtrar");
 // Estado da sessão e carrinho
 let produtosCache = [];
 let usuarioLogado = JSON.parse(localStorage.getItem("smarc_usuario") || "null");
-let pedidoAtualId = null;
 let gatewayTxAtual = null;
-let itensVisuaisCarrinho = [];
 let produtosCurtidosUsuario = new Set();
 
 // Estado do Modal de Galeria / Visualização Detalhada
 let galeriaAtualUrls = [];
 let galeriaIndiceAtual = 0;
 let galeriaProdutoAtual = null;
+
+const LABELS_STATUS_PRODUCAO = {
+  AGUARDANDO_PAGAMENTO: "Aguardando Pagamento",
+  PAGO: "Pagamento Confirmado",
+  EM_FABRICACAO: "Em Fabricação",
+  EM_ROTA: "Em Rota de Entrega",
+  ENTREGUE: "Entregue",
+  CANCELADO: "Cancelado"
+};
 
 function headersAuth() {
   return {
@@ -27,18 +34,55 @@ function headersAuth() {
 }
 
 // ========================
-// 1. STATUS API E USUÁRIO
+// SISTEMA DE NOTIFICAÇÕES (TOAST)
+// ========================
+function mostrarToast(mensagem, tipo = "sucesso") {
+  const container = document.getElementById("toast-container");
+  if (!container) return;
+
+  const cores = {
+    sucesso: "bg-stone-900 border-emerald-500 text-white",
+    erro: "bg-red-950 border-red-500 text-red-100",
+    aviso: "bg-amber-950 border-amber-500 text-amber-100"
+  };
+
+  const icones = {
+    sucesso: "✓",
+    erro: "!",
+    aviso: "✦"
+  };
+
+  const toast = document.createElement("div");
+  toast.className = `pointer-events-auto border-l-4 ${cores[tipo] || cores.sucesso} px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 text-xs sm:text-sm font-medium transition-all duration-300 opacity-0 translate-y-2`;
+  toast.innerHTML = `
+    <span class="w-5 h-5 rounded-full bg-white/15 flex items-center justify-center text-xs font-bold flex-shrink-0">${icones[tipo] || "✓"}</span>
+    <span class="leading-snug">${mensagem}</span>
+  `;
+
+  container.appendChild(toast);
+  requestAnimationFrame(() => {
+    toast.classList.remove("opacity-0", "translate-y-2");
+  });
+
+  setTimeout(() => {
+    toast.classList.add("opacity-0", "translate-y-2");
+    setTimeout(() => toast.remove(), 300);
+  }, 3600);
+}
+
+// ========================
+// 1. STATUS DA PLATAFORMA E USUÁRIO
 // ========================
 async function verificarApi() {
   try {
     const res = await fetch(`${API_URL}/`);
     if (res.ok) {
-      statusApi.textContent = "API Online";
-      statusApi.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-900/60 text-emerald-300 border border-emerald-700";
+      statusApi.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span><span>Loja Online</span>`;
+      statusApi.className = "text-[11px] px-2.5 py-1 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800 flex items-center gap-1.5";
     }
   } catch {
-    statusApi.textContent = "API Offline (ligue o Uvicorn)";
-    statusApi.className = "text-xs px-2.5 py-1 rounded-full bg-red-900/60 text-red-300 border border-red-700";
+    statusApi.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-400"></span><span>Offline</span>`;
+    statusApi.className = "text-[11px] px-2.5 py-1 rounded-full bg-red-950/80 text-red-300 border border-red-800 flex items-center gap-1.5";
   }
 }
 
@@ -63,28 +107,27 @@ function atualizarHeaderUsuario() {
   if (usuarioLogado) {
     const isMarceneiro = usuarioLogado.perfil === "MARCENEIRO";
     area.innerHTML = `
-      <span class="text-xs text-stone-300">Olá, <strong class="text-white">${usuarioLogado.nome.split(" ")[0]}</strong></span>
+      <span class="text-xs text-stone-300 hidden sm:inline">Olá, <strong class="text-white">${usuarioLogado.nome.split(" ")[0]}</strong></span>
       ${
         isMarceneiro
-          ? `<button id="btn-painel-marceneiro" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1 rounded-full transition">
+          ? `<button id="btn-painel-marceneiro" class="text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3.5 py-1.5 rounded-full shadow-xs transition">
                Minha Marcenaria
              </button>`
-          : `<button id="btn-assinar-clube" class="text-xs bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2.5 py-1 rounded-full hover:bg-amber-500/30">
-               Ativar Clube
+          : `<button id="btn-assinar-clube" class="text-xs bg-amber-500/15 text-amber-300 border border-amber-500/40 px-3 py-1.5 rounded-full hover:bg-amber-500/25 font-medium transition">
+               Clube S-Marc
              </button>`
       }
-      <button id="btn-sair" class="text-xs text-stone-400 hover:text-white underline">Sair</button>
+      <button id="btn-sair" class="text-xs text-stone-400 hover:text-white underline ml-1 transition">Sair</button>
     `;
 
     document.getElementById("btn-sair").addEventListener("click", () => {
       localStorage.removeItem("smarc_usuario");
       usuarioLogado = null;
-      pedidoAtualId = null;
-      itensVisuaisCarrinho = [];
       produtosCurtidosUsuario.clear();
       document.getElementById("badge-carrinho").textContent = "0";
       atualizarHeaderUsuario();
       renderizarProdutos();
+      mostrarToast("Você saiu da sua conta.", "aviso");
     });
 
     if (isMarceneiro) {
@@ -94,7 +137,7 @@ function atualizarHeaderUsuario() {
     }
   } else {
     area.innerHTML = `
-      <button id="btn-abrir-auth" class="bg-stone-800 hover:bg-stone-700 border border-stone-600 text-xs sm:text-sm px-3.5 py-1.5 rounded-full transition">
+      <button id="btn-abrir-auth" class="bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs sm:text-sm font-medium px-4 py-1.5 rounded-full transition">
         Entrar / Cadastrar
       </button>
     `;
@@ -111,11 +154,11 @@ async function ativarClubeReal() {
   });
   const data = await res.json();
   if (res.ok) {
-    alert(data.mensagem);
+    mostrarToast(data.mensagem || "Assinatura Clube S-Marc ativada com sucesso!");
     toggleClube.checked = true;
     renderizarProdutos();
   } else {
-    alert(data.detail || "Erro ao ativar Clube S-Marc.");
+    mostrarToast(data.detail || "Não foi possível ativar o Clube S-Marc.", "erro");
   }
 }
 
@@ -133,6 +176,25 @@ function fecharModal(id) {
   el.classList.add("hidden");
   el.classList.remove("flex");
 }
+
+function fecharTodosModais() {
+  document.querySelectorAll(".modal-backdrop").forEach((m) => {
+    m.classList.add("hidden");
+    m.classList.remove("flex");
+  });
+}
+
+document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) {
+      fecharModal(backdrop.id);
+    }
+  });
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") fecharTodosModais();
+});
 
 document.getElementById("fechar-auth").addEventListener("click", () => fecharModal("modal-auth"));
 document.getElementById("fechar-carrinho").addEventListener("click", () => fecharModal("modal-carrinho"));
@@ -158,15 +220,15 @@ selectPerfil.addEventListener("change", () => {
 tabLogin.addEventListener("click", () => {
   formLogin.classList.remove("hidden");
   formCadastro.classList.add("hidden");
-  tabLogin.className = "flex-1 py-1.5 text-sm font-semibold rounded-lg bg-white shadow text-stone-900";
-  tabCadastro.className = "flex-1 py-1.5 text-sm font-semibold rounded-lg text-stone-500";
+  tabLogin.className = "flex-1 py-2 text-sm font-bold rounded-lg bg-white shadow-sm text-stone-900 transition";
+  tabCadastro.className = "flex-1 py-2 text-sm font-semibold rounded-lg text-stone-500 hover:text-stone-700 transition";
 });
 
 tabCadastro.addEventListener("click", () => {
   formCadastro.classList.remove("hidden");
   formLogin.classList.add("hidden");
-  tabCadastro.className = "flex-1 py-1.5 text-sm font-semibold rounded-lg bg-white shadow text-stone-900";
-  tabLogin.className = "flex-1 py-1.5 text-sm font-semibold rounded-lg text-stone-500";
+  tabCadastro.className = "flex-1 py-2 text-sm font-bold rounded-lg bg-white shadow-sm text-stone-900 transition";
+  tabLogin.className = "flex-1 py-2 text-sm font-semibold rounded-lg text-stone-500 hover:text-stone-700 transition";
 });
 
 formLogin.addEventListener("submit", async (e) => {
@@ -197,8 +259,9 @@ formLogin.addEventListener("submit", async (e) => {
     renderizarProdutos();
     await sincronizarCarrinhoDoBanco(false);
     fecharModal("modal-auth");
+    mostrarToast(`Bem-vindo(a) de volta, ${usuarioLogado.nome.split(" ")[0]}!`);
   } else {
-    msg.textContent = data.detail || "Falha no login.";
+    msg.textContent = data.detail || "E-mail ou senha incorretos.";
   }
 });
 
@@ -247,8 +310,9 @@ formCadastro.addEventListener("submit", async (e) => {
     await carregarCurtidasUsuario();
     renderizarProdutos();
     fecharModal("modal-auth");
+    mostrarToast("Conta criada com sucesso!");
   } else {
-    msg.textContent = Array.isArray(data.detail) ? data.detail[0].msg : (data.detail || "Erro ao cadastrar.");
+    msg.textContent = Array.isArray(data.detail) ? data.detail[0].msg : (data.detail || "Erro ao criar conta.");
   }
 });
 
@@ -267,7 +331,7 @@ async function abrirVisualizador3D(produto) {
 
   document.getElementById("loading-3d").classList.add("hidden");
   if (!res3d.ok) {
-    alert(data3d.detail || "Erro ao gerar visualização 3D.");
+    mostrarToast(data3d.detail || "Não foi possível carregar o modelo 3D.", "erro");
     fecharModal("modal-3d");
     return;
   }
@@ -277,7 +341,7 @@ async function abrirVisualizador3D(produto) {
     : `${API_URL}${data3d.modelo_3d_url}`;
 
   document.getElementById("subtitulo-modal-3d").textContent =
-    `Gerado a partir de ${data3d.imagens_analisadas} foto(s)`;
+    `Reconstrução proporcional baseada em ${data3d.imagens_analisadas} foto(s)`;
   document.getElementById("viewer-3d-element").setAttribute("src", urlFinal);
   document.getElementById("container-viewer-3d").classList.remove("hidden");
 }
@@ -301,7 +365,7 @@ function atualizarSlideGaleria() {
     <button
       type="button"
       data-idx="${idx}"
-      class="btn-miniatura w-16 h-16 rounded-lg overflow-hidden border-2 flex-shrink-0 transition ${
+      class="btn-miniatura w-16 h-16 rounded-xl overflow-hidden border-2 flex-shrink-0 transition ${
         idx === galeriaIndiceAtual ? "border-amber-600 ring-2 ring-amber-300" : "border-stone-200 opacity-70 hover:opacity-100"
       }"
     >
@@ -345,10 +409,10 @@ function abrirDetalhesProduto(produto, configEscolhida = null) {
   galeriaAtualUrls = urls;
 
   document.getElementById("detalhe-badge-origem").textContent = configEscolhida
-    ? "Item Configurado no Carrinho"
+    ? "Item Personalizado no Carrinho"
     : "Galeria & Ficha Técnica";
   document.getElementById("detalhe-titulo").textContent = produto.nome;
-  document.getElementById("detalhe-descricao").textContent = produto.descricao || "Móvel sob medida com corte automatizado.";
+  document.getElementById("detalhe-descricao").textContent = produto.descricao || "Móvel sob medida com corte automatizado de precisão.";
 
   if (configEscolhida) {
     document.getElementById("detalhe-material").textContent = configEscolhida.material_escolhido;
@@ -429,37 +493,37 @@ chkUsarTaxaCm.addEventListener("change", () => {
   } else {
     inputTaxaCm.disabled = true;
     inputTaxaCm.value = "";
-    inputTaxaCm.className = "w-full border rounded-lg px-3 py-2 text-sm mt-1 bg-stone-100 text-stone-500 disabled:cursor-not-allowed";
-    inputTaxaCm.placeholder = "Automático (volumétrico)";
+    inputTaxaCm.className = "w-full border border-stone-300 rounded-lg px-3 py-2 text-sm mt-1 bg-stone-100 text-stone-500 disabled:cursor-not-allowed";
+    inputTaxaCm.placeholder = "Cálculo automático";
   }
 });
 
 function adicionarLinhaCotaTecnica(cota = null) {
   const row = document.createElement("div");
-  row.className = "cota-row bg-white border border-stone-200 rounded-lg p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end";
+  row.className = "cota-row bg-white border border-stone-200 rounded-xl p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end";
   row.innerHTML = `
     <div class="sm:col-span-4">
       <label class="block text-[10px] font-semibold text-stone-500">Nome da Peça / Cota</label>
-      <input type="text" class="cota-nome w-full border rounded px-2 py-1 text-xs mt-0.5" placeholder="Ex: Travessa dos pés" value="${cota ? cota.nome : ""}" required />
+      <input type="text" class="cota-nome w-full border border-stone-300 rounded-lg px-2 py-1 text-xs mt-0.5" placeholder="Ex: Travessa dos pés" value="${cota ? cota.nome : ""}" required />
     </div>
     <div class="sm:col-span-2">
       <label class="block text-[10px] font-semibold text-stone-500">Padrão (cm)</label>
-      <input type="number" step="0.1" class="cota-padrao w-full border rounded px-2 py-1 text-xs mt-0.5" placeholder="45" value="${cota ? cota.padrao_cm : ""}" required />
+      <input type="number" step="0.1" class="cota-padrao w-full border border-stone-300 rounded-lg px-2 py-1 text-xs mt-0.5" placeholder="45" value="${cota ? cota.padrao_cm : ""}" required />
     </div>
     <div class="sm:col-span-2">
       <label class="block text-[10px] font-semibold text-stone-500">Mín (cm)</label>
-      <input type="number" step="0.1" class="cota-min w-full border rounded px-2 py-1 text-xs mt-0.5" placeholder="40" value="${cota ? cota.min_cm : ""}" required />
+      <input type="number" step="0.1" class="cota-min w-full border border-stone-300 rounded-lg px-2 py-1 text-xs mt-0.5" placeholder="40" value="${cota ? cota.min_cm : ""}" required />
     </div>
     <div class="sm:col-span-2">
       <label class="block text-[10px] font-semibold text-stone-500">Máx (cm)</label>
-      <input type="number" step="0.1" class="cota-max w-full border rounded px-2 py-1 text-xs mt-0.5" placeholder="50" value="${cota ? cota.max_cm : ""}" required />
+      <input type="number" step="0.1" class="cota-max w-full border border-stone-300 rounded-lg px-2 py-1 text-xs mt-0.5" placeholder="50" value="${cota ? cota.max_cm : ""}" required />
     </div>
     <div class="sm:col-span-2 flex items-center justify-between gap-1 pb-1">
-      <label class="flex items-center gap-1 text-[10px] font-bold text-stone-700 cursor-pointer" title="Impede que o cliente edite esta medida">
+      <label class="flex items-center gap-1 text-[10px] font-bold text-stone-700 cursor-pointer" title="Bloqueia alteração pelo cliente">
         <input type="checkbox" class="cota-nao-editavel accent-red-600" ${cota && cota.editavel === false ? "checked" : ""} />
-        <span>Não editável</span>
+        <span>Fixo</span>
       </label>
-      <button type="button" class="btn-rem-cota text-red-500 hover:text-red-700 font-bold text-sm px-1" title="Remover">&times;</button>
+      <button type="button" class="btn-rem-cota text-red-500 hover:text-red-700 font-bold text-base px-1" title="Remover">&times;</button>
     </div>
   `;
   row.querySelector(".btn-rem-cota").addEventListener("click", () => row.remove());
@@ -474,19 +538,19 @@ function alternarAbaMarceneiro(aba) {
   boxMarcPedidos.classList.add("hidden");
 
   [tabMarcNovo, tabMarcProdutos, tabMarcPedidos].forEach((t) => {
-    t.className = "flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg text-stone-500";
+    t.className = "flex-1 py-2 text-xs sm:text-sm font-semibold rounded-lg text-stone-500 hover:text-stone-800 transition";
   });
 
   if (aba === "novo") {
     formProdutoMarc.classList.remove("hidden");
-    tabMarcNovo.className = "flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white shadow text-stone-900";
+    tabMarcNovo.className = "flex-1 py-2 text-xs sm:text-sm font-bold rounded-lg bg-white shadow-sm text-stone-900 transition";
   } else if (aba === "produtos") {
     boxMarcProdutos.classList.remove("hidden");
-    tabMarcProdutos.className = "flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white shadow text-stone-900";
+    tabMarcProdutos.className = "flex-1 py-2 text-xs sm:text-sm font-bold rounded-lg bg-white shadow-sm text-stone-900 transition";
     carregarProdutosDaMinhaMarcenaria();
   } else if (aba === "pedidos") {
     boxMarcPedidos.classList.remove("hidden");
-    tabMarcPedidos.className = "flex-1 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-white shadow text-stone-900";
+    tabMarcPedidos.className = "flex-1 py-2 text-xs sm:text-sm font-bold rounded-lg bg-white shadow-sm text-stone-900 transition";
     carregarPedidosDaMinhaMarcenaria();
   }
 }
@@ -509,7 +573,7 @@ async function abrirPainelMarceneiro() {
       const res = await fetch(`${API_URL}/catalogo/marcenarias/${usuarioLogado.marcenaria_id}`);
       if (res.ok) {
         const marc = await res.json();
-        infoEl.textContent = `Oficina: ${marc.nome_fantasia} (${marc.cidade})`;
+        infoEl.textContent = `${marc.nome_fantasia} • ${marc.cidade}`;
         return;
       }
     } catch (e) {
@@ -521,7 +585,7 @@ async function abrirPainelMarceneiro() {
 
 function resetarFormProdutoMarc() {
   document.getElementById("prod-edit-id").value = "";
-  document.getElementById("titulo-form-prod").textContent = "Publicar Novo Móvel Paramétrico";
+  document.getElementById("titulo-form-prod").textContent = "Cadastrar Novo Móvel Sob Medida";
   document.getElementById("btn-salvar-prod").textContent = "Publicar no Catálogo";
   document.getElementById("btn-cancelar-edicao").classList.add("hidden");
   document.getElementById("marc-prod-msg").textContent = "";
@@ -631,18 +695,15 @@ formProdutoMarc.addEventListener("submit", async (e) => {
     if (!upImgRes.ok) {
       const errImg = await upImgRes.json().catch(() => ({}));
       msg.className = "text-xs text-center font-semibold text-red-600";
-      msg.textContent = errImg.detail || "Móvel criado, mas houve erro ao enviar imagens.";
+      msg.textContent = errImg.detail || "Móvel salvo, mas houve erro ao enviar imagens.";
       return;
     }
   }
 
-  msg.className = "text-xs text-center font-semibold text-emerald-700";
-  msg.textContent = editId ? "✔ Móvel atualizado com sucesso!" : "✔ Móvel publicado com sucesso!";
+  mostrarToast(editId ? "Móvel atualizado com sucesso!" : "Móvel publicado no catálogo!");
   await carregarProdutos();
-  setTimeout(() => {
-    resetarFormProdutoMarc();
-    alternarAbaMarceneiro("produtos");
-  }, 800);
+  resetarFormProdutoMarc();
+  alternarAbaMarceneiro("produtos");
 });
 
 async function carregarProdutosDaMinhaMarcenaria() {
@@ -665,19 +726,19 @@ async function carregarProdutosDaMinhaMarcenaria() {
   meusProdutos.forEach((p) => {
     const modoPreco = p.taxa_por_cm !== null && p.taxa_por_cm !== undefined
       ? `R$ ${Number(p.taxa_por_cm).toFixed(2)}/cm`
-      : "Volumétrico Auto";
+      : "Proporcional";
 
     const item = document.createElement("div");
-    item.className = "flex items-center justify-between bg-stone-50 border border-stone-200 p-3 rounded-xl";
+    item.className = "flex items-center justify-between bg-stone-50 border border-stone-200 p-3.5 rounded-xl";
     item.innerHTML = `
       <div>
         <p class="text-sm font-bold text-stone-900">${p.nome}</p>
         <p class="text-xs text-stone-500">
-          Foto: ${p.altura_padrao_cm}×${p.largura_padrao_cm}×${p.profundidade_padrao_cm} cm •
+          Padrão: ${p.altura_padrao_cm}×${p.largura_padrao_cm}×${p.profundidade_padrao_cm} cm •
           Base: R$ ${Number(p.preco_base).toFixed(2)} (${modoPreco})
         </p>
       </div>
-      <button class="btn-editar-prod text-xs bg-stone-900 hover:bg-stone-800 text-white px-3 py-1.5 rounded-lg">
+      <button class="btn-editar-prod text-xs font-semibold bg-stone-900 hover:bg-stone-800 text-white px-3.5 py-1.5 rounded-lg transition">
         Editar
       </button>
     `;
@@ -742,26 +803,27 @@ async function carregarPedidosDaMinhaMarcenaria() {
 
   const pedidos = await res.json();
   if (pedidos.length === 0) {
-    lista.innerHTML = `<p class="text-xs text-stone-500">Nenhum pedido finalizado para sua marcenaria ainda.</p>`;
+    lista.innerHTML = `<p class="text-xs text-stone-500">Nenhum pedido confirmado para sua oficina ainda.</p>`;
     return;
   }
 
   lista.innerHTML = "";
   pedidos.forEach((ped) => {
+    const labelStatus = LABELS_STATUS_PRODUCAO[ped.status_jit] || ped.status_jit;
     const card = document.createElement("div");
-    card.className = "bg-stone-50 border border-stone-200 p-3 rounded-xl flex flex-wrap items-center justify-between gap-2";
+    card.className = "bg-stone-50 border border-stone-200 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-2";
     card.innerHTML = `
       <div>
-        <p class="text-xs font-bold text-stone-900">Pedido #${ped.id.slice(0, 8).toUpperCase()}</p>
-        <p class="text-xs text-stone-600">Status atual: <strong class="text-amber-700">${ped.status_jit}</strong> • Total: R$ ${Number(ped.valor_total).toFixed(2)}</p>
+        <p class="text-xs font-extrabold text-stone-900">Pedido #${ped.id.slice(0, 8).toUpperCase()}</p>
+        <p class="text-xs text-stone-600 mt-0.5">Status: <strong class="text-amber-800">${labelStatus}</strong> • Total: R$ ${Number(ped.valor_total).toFixed(2)}</p>
       </div>
       <div class="flex items-center gap-1.5">
-        <select class="sel-status-jit border rounded-lg px-2 py-1 text-xs bg-white">
-          <option value="EM_FABRICACAO">EM_FABRICACAO</option>
-          <option value="EM_ROTA">EM_ROTA</option>
-          <option value="ENTREGUE">ENTREGUE</option>
+        <select class="sel-status-jit border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs bg-white font-medium">
+          <option value="EM_FABRICACAO">Em Fabricação</option>
+          <option value="EM_ROTA">Em Rota de Entrega</option>
+          <option value="ENTREGUE">Entregue</option>
         </select>
-        <button class="btn-avancar-jit text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-2.5 py-1 rounded-lg">
+        <button class="btn-avancar-jit text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg transition">
           Atualizar
         </button>
       </div>
@@ -776,9 +838,10 @@ async function carregarPedidosDaMinhaMarcenaria() {
       });
       const upData = await upRes.json();
       if (upRes.ok) {
+        mostrarToast("Status de produção atualizado!");
         carregarPedidosDaMinhaMarcenaria();
       } else {
-        alert(upData.detail || "Não foi possível atualizar o status.");
+        mostrarToast(upData.detail || "Não foi possível atualizar o status.", "erro");
       }
     });
 
@@ -787,7 +850,7 @@ async function carregarPedidosDaMinhaMarcenaria() {
 }
 
 // ========================
-// 5. CATÁLOGO PARAMÉTRICO
+// 5. CATÁLOGO SOB MEDIDA
 // ========================
 function clamp(val, min, max) {
   return Math.round(Math.max(min, Math.min(max, val)) * 10) / 10;
@@ -842,7 +905,7 @@ function calcularPreco3D(prod, alturaCm, larguraCm, profundidadeCm) {
 }
 
 async function carregarProdutos(termo = "") {
-  gridProdutos.innerHTML = `<p class="text-stone-500 col-span-full">Carregando móveis do banco de dados...</p>`;
+  gridProdutos.innerHTML = `<p class="text-stone-500 col-span-full text-sm">Carregando catálogo...</p>`;
   try {
     const url = termo.trim()
       ? `${API_URL}/catalogo/produtos?busca=${encodeURIComponent(termo.trim())}`
@@ -855,13 +918,13 @@ async function carregarProdutos(termo = "") {
     renderizarProdutos();
   } catch (err) {
     console.error("Erro em carregarProdutos:", err);
-    gridProdutos.innerHTML = `<div class="col-span-full bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl text-sm">Erro ao conectar na API em ${API_URL}.</div>`;
+    gridProdutos.innerHTML = `<div class="col-span-full bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl text-sm">Não foi possível carregar o catálogo no momento.</div>`;
   }
 }
 
 function renderizarProdutos() {
   if (produtosCache.length === 0) {
-    gridProdutos.innerHTML = `<p class="text-stone-500 col-span-full">Nenhum móvel encontrado no catálogo.</p>`;
+    gridProdutos.innerHTML = `<p class="text-stone-500 col-span-full text-sm">Nenhum móvel encontrado para esta busca.</p>`;
     return;
   }
 
@@ -879,49 +942,49 @@ function renderizarProdutos() {
 
     const jaCurtiu = produtosCurtidosUsuario.has(prod.id);
     const classeCurtida = jaCurtiu
-      ? "bg-rose-50 text-rose-600 border-rose-300 font-semibold"
+      ? "bg-rose-50 text-rose-600 border-rose-300 font-bold"
       : "text-stone-500 hover:text-rose-600 border-stone-200";
 
     const card = document.createElement("article");
-    card.className = "bg-white border border-stone-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between";
+    card.className = "bg-white border border-stone-200/90 rounded-2xl p-5 shadow-xs hover:shadow-lg transition-all duration-200 flex flex-col justify-between";
 
     card.innerHTML = `
       <div>
-        <div class="flex items-start justify-between gap-2">
-          <span class="text-xs font-medium bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full">
-            Prazo JIT: ${prod.prazo_entrega_dias} dias
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold bg-amber-100/80 text-amber-900 px-2.5 py-1 rounded-full">
+            Entrega em ${prod.prazo_entrega_dias} dias
           </span>
           <button class="btn-curtir text-xs flex items-center gap-1 transition border px-2.5 py-1 rounded-full ${classeCurtida}">
             ♥ <span class="contador-likes">${prod.curtidas}</span>
           </button>
         </div>
 
-        <div class="relative mt-3 rounded-xl overflow-hidden bg-stone-100 h-44 border border-stone-200 group">
+        <div class="relative mt-3.5 rounded-xl overflow-hidden bg-stone-100 h-48 border border-stone-200/80 group">
           <img src="${fotoPrincipal}" alt="${prod.nome}" class="img-card-galeria w-full h-full object-cover cursor-pointer group-hover:scale-105 transition duration-300" />
-          <button type="button" class="btn-ver-fotos absolute bottom-2 left-2 bg-black/75 hover:bg-amber-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded-md shadow transition cursor-pointer">
+          <button type="button" class="btn-ver-fotos absolute bottom-2.5 left-2.5 bg-stone-950/75 hover:bg-amber-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg shadow transition cursor-pointer">
             📷 ${qtdFotos} foto(s)
           </button>
-          <button type="button" class="btn-ver-3d absolute bottom-2 right-2 bg-stone-900/90 hover:bg-amber-600 text-white text-xs font-semibold px-2.5 py-1 rounded-lg shadow transition">
+          <button type="button" class="btn-ver-3d absolute bottom-2.5 right-2.5 bg-stone-900/90 hover:bg-amber-600 text-white text-xs font-semibold px-2.5 py-1 rounded-lg shadow transition">
             🧊 Ver em 3D
           </button>
         </div>
 
-        <h4 class="text-lg font-bold text-stone-900 mt-3">${prod.nome}</h4>
-        <p class="text-xs text-stone-500 mt-1 line-clamp-2">${prod.descricao || "Móvel sob medida com corte automatizado."}</p>
+        <h4 class="text-lg font-extrabold text-stone-900 mt-3.5 tracking-tight">${prod.nome}</h4>
+        <p class="text-xs text-stone-500 mt-1 line-clamp-2 leading-relaxed">${prod.descricao || "Móvel sob medida com corte automatizado de precisão."}</p>
 
-        <div class="mt-3">
-          <label class="block text-[11px] font-semibold text-stone-600 uppercase mb-1">Acabamento / MDF</label>
-          <select class="select-material w-full border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs bg-stone-50">
+        <div class="mt-3.5">
+          <label class="block text-[11px] font-bold text-stone-600 uppercase mb-1">Acabamento / Material</label>
+          <select class="select-material w-full border border-stone-300 rounded-xl px-3 py-2 text-xs font-medium bg-stone-50 focus:outline-none focus:border-amber-600">
             ${opcoesMaterial.map((m) => `<option value="${m}">${m}</option>`).join("")}
           </select>
         </div>
 
         <!-- Seleção Rápida (Compacto / Padrão / Amplo) -->
-        <div class="mt-3 bg-stone-50 p-3 rounded-xl border border-stone-200 space-y-2.5">
+        <div class="mt-3.5 bg-stone-50 p-3.5 rounded-xl border border-stone-200/80 space-y-2.5">
           <div class="flex items-center justify-between">
-            <span class="text-[11px] font-bold text-stone-700 uppercase">Tamanho</span>
-            <label class="flex items-center gap-1 text-[10px] font-semibold text-amber-800 cursor-pointer">
-              <input type="checkbox" class="chk-proporcao accent-amber-600" checked />
+            <span class="text-[11px] font-extrabold text-stone-700 uppercase">Tamanho</span>
+            <label class="flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 cursor-pointer">
+              <input type="checkbox" class="chk-proporcao accent-amber-600 rounded" checked />
               <span>Manter proporção</span>
             </label>
           </div>
@@ -930,7 +993,7 @@ function renderizarProdutos() {
             <button type="button" data-preset="compacto" class="btn-preset py-1.5 px-2 rounded-lg text-xs font-semibold border border-stone-300 bg-white text-stone-700 hover:border-amber-500 transition">
               Compacto
             </button>
-            <button type="button" data-preset="padrao" class="btn-preset py-1.5 px-2 rounded-lg text-xs font-bold border border-amber-600 bg-amber-600 text-white transition">
+            <button type="button" data-preset="padrao" class="btn-preset py-1.5 px-2 rounded-lg text-xs font-bold border border-amber-600 bg-amber-600 text-white shadow-2xs transition">
               Padrão
             </button>
             <button type="button" data-preset="amplo" class="btn-preset py-1.5 px-2 rounded-lg text-xs font-semibold border border-stone-300 bg-white text-stone-700 hover:border-amber-500 transition">
@@ -941,18 +1004,18 @@ function renderizarProdutos() {
           <!-- Ajuste Fino nos 3 Eixos -->
           <div class="grid grid-cols-3 gap-2 pt-1">
             <div>
-              <label class="block text-[10px] font-semibold text-stone-600">Altura (cm)</label>
-              <input type="number" step="0.5" min="${prod.altura_min_cm}" max="${prod.altura_max_cm}" value="${presets.padrao.altura}" class="inp-altura w-full border border-stone-300 rounded-lg px-2 py-1 text-xs font-bold bg-white mt-0.5" />
+              <label class="block text-[10px] font-bold text-stone-600">Altura (cm)</label>
+              <input type="number" step="0.5" min="${prod.altura_min_cm}" max="${prod.altura_max_cm}" value="${presets.padrao.altura}" class="inp-altura w-full border border-stone-300 rounded-lg px-2 py-1 text-xs font-bold bg-white mt-0.5 focus:outline-none focus:border-amber-600" />
               <span class="block text-[9px] text-stone-400 mt-0.5">${prod.altura_min_cm}–${prod.altura_max_cm}</span>
             </div>
             <div>
-              <label class="block text-[10px] font-semibold text-stone-600">Largura (cm)</label>
-              <input type="number" step="0.5" min="${prod.largura_min_cm}" max="${prod.largura_max_cm}" value="${presets.padrao.largura}" class="inp-largura w-full border border-stone-300 rounded-lg px-2 py-1 text-xs font-bold bg-white mt-0.5" />
+              <label class="block text-[10px] font-bold text-stone-600">Largura (cm)</label>
+              <input type="number" step="0.5" min="${prod.largura_min_cm}" max="${prod.largura_max_cm}" value="${presets.padrao.largura}" class="inp-largura w-full border border-stone-300 rounded-lg px-2 py-1 text-xs font-bold bg-white mt-0.5 focus:outline-none focus:border-amber-600" />
               <span class="block text-[9px] text-stone-400 mt-0.5">${prod.largura_min_cm}–${prod.largura_max_cm}</span>
             </div>
             <div>
-              <label class="block text-[10px] font-semibold text-stone-600">Profund. (cm)</label>
-              <input type="number" step="0.5" min="${prod.profundidade_min_cm}" max="${prod.profundidade_max_cm}" value="${presets.padrao.profundidade}" class="inp-profundidade w-full border border-stone-300 rounded-lg px-2 py-1 text-xs font-bold bg-white mt-0.5" />
+              <label class="block text-[10px] font-bold text-stone-600">Profund. (cm)</label>
+              <input type="number" step="0.5" min="${prod.profundidade_min_cm}" max="${prod.profundidade_max_cm}" value="${presets.padrao.profundidade}" class="inp-profundidade w-full border border-stone-300 rounded-lg px-2 py-1 text-xs font-bold bg-white mt-0.5 focus:outline-none focus:border-amber-600" />
               <span class="block text-[9px] text-stone-400 mt-0.5">${prod.profundidade_min_cm}–${prod.profundidade_max_cm}</span>
             </div>
           </div>
@@ -961,7 +1024,7 @@ function renderizarProdutos() {
           ${
             cotasTecnicas.length > 0
               ? `<div class="pt-2 border-t border-stone-200 space-y-1.5">
-                   <span class="block text-[10px] font-bold text-stone-500 uppercase">Especificações Técnicas</span>
+                   <span class="block text-[10px] font-extrabold text-stone-500 uppercase">Especificações Técnicas</span>
                    ${cotasTecnicas.map((c) => `
                      <div class="flex items-center justify-between gap-2 text-xs">
                        <span class="text-stone-700 truncate" title="${c.nome}">${c.nome}</span>
@@ -972,7 +1035,7 @@ function renderizarProdutos() {
                                 <span class="text-[10px] text-stone-400">cm</span>
                               </div>`
                            : `<span class="text-[11px] font-semibold text-stone-600 bg-stone-200/70 px-2 py-0.5 rounded" title="Medida estrutural fixa">
-                                🔒 ${c.padrao_cm} cm (Fixo)
+                                🔒 ${c.padrao_cm} cm
                               </span>`
                        }
                      </div>
@@ -983,14 +1046,14 @@ function renderizarProdutos() {
         </div>
       </div>
 
-      <div class="mt-4 pt-3 border-t border-stone-100 flex items-center justify-between">
+      <div class="mt-4 pt-3.5 border-t border-stone-100 flex items-center justify-between">
         <div>
-          <span class="block text-[11px] text-stone-400">Valor estimado</span>
+          <span class="block text-[11px] text-stone-400 font-medium">Valor estimado</span>
           <span class="preco-display text-xl font-extrabold text-stone-900">
             ${calcularPreco3D(prod, presets.padrao.altura, presets.padrao.largura, presets.padrao.profundidade)}
           </span>
         </div>
-        <button class="btn-encomendar bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition">
+        <button class="btn-encomendar bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition">
           Encomendar
         </button>
       </div>
@@ -1007,7 +1070,7 @@ function renderizarProdutos() {
     function destacarBotaoPreset(ativo) {
       botoesPreset.forEach((b) => {
         if (b.dataset.preset === ativo) {
-          b.className = "btn-preset py-1.5 px-2 rounded-lg text-xs font-bold border border-amber-600 bg-amber-600 text-white transition";
+          b.className = "btn-preset py-1.5 px-2 rounded-lg text-xs font-bold border border-amber-600 bg-amber-600 text-white shadow-2xs transition";
         } else {
           b.className = "btn-preset py-1.5 px-2 rounded-lg text-xs font-semibold border border-stone-300 bg-white text-stone-700 hover:border-amber-500 transition";
         }
@@ -1062,11 +1125,8 @@ function renderizarProdutos() {
     inpLargura.addEventListener("input", () => aoAlterarDimensao("largura"));
     inpProfundidade.addEventListener("input", () => aoAlterarDimensao("profundidade"));
 
-    // Abrir galeria ao clicar no botão "X foto(s)" ou na foto do card
     card.querySelector(".btn-ver-fotos").addEventListener("click", () => abrirDetalhesProduto(prod, null));
     card.querySelector(".img-card-galeria").addEventListener("click", () => abrirDetalhesProduto(prod, null));
-
-    // Abrir 3D direto do card
     card.querySelector(".btn-ver-3d").addEventListener("click", () => abrirVisualizador3D(prod));
 
     card.querySelector(".btn-curtir").addEventListener("click", async () => {
@@ -1117,7 +1177,7 @@ function renderizarProdutos() {
 }
 
 // ==========================================
-// 6. CARRINHO, VISUALIZAR ITEM & WEBHOOK
+// 6. CARRINHO, VISUALIZAR ITEM & PAGAMENTO
 // ==========================================
 async function sincronizarCarrinhoDoBanco(abrirModalApos = false) {
   if (!usuarioLogado) {
@@ -1164,10 +1224,11 @@ async function adicionarAoCarrinhoReal(produto, alturaCm, larguraCm, profundidad
 
   const data = await res.json();
   if (!res.ok) {
-    alert(data.detail || "Erro ao adicionar item ao carrinho.");
+    mostrarToast(data.detail || "Não foi possível adicionar ao carrinho.", "erro");
     return;
   }
 
+  mostrarToast(`${produto.nome} adicionado ao carrinho!`);
   await sincronizarCarrinhoDoBanco(true);
 }
 
@@ -1180,7 +1241,7 @@ function renderizarCarrinhoModal(carrinhoData) {
   const box = document.getElementById("form-checkout-box");
 
   if (!carrinhoData || carrinhoData.subpedidos.length === 0) {
-    lista.innerHTML = `<p class="text-stone-500">Seu carrinho está vazio.</p>`;
+    lista.innerHTML = `<p class="text-stone-500 text-center py-6">Seu carrinho está vazio.</p>`;
     box.classList.add("hidden");
     return;
   }
@@ -1188,12 +1249,12 @@ function renderizarCarrinhoModal(carrinhoData) {
   lista.innerHTML = "";
   carrinhoData.subpedidos.forEach((sub, idx) => {
     const blocoSub = document.createElement("div");
-    blocoSub.className = "border border-stone-200 rounded-xl p-3 bg-stone-50 space-y-2.5";
+    blocoSub.className = "border border-stone-200 rounded-xl p-3.5 bg-stone-50 space-y-2.5";
 
     blocoSub.innerHTML = `
-      <div class="flex justify-between items-center border-b border-stone-200 pb-1.5">
-        <span class="text-xs font-bold text-amber-800 uppercase">Sub-pedido #${idx + 1} • ${sub.marcenaria_nome}</span>
-        <span class="text-xs font-semibold text-stone-600">Subtotal: ${Number(sub.subtotal_marcenaria).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
+      <div class="flex justify-between items-center border-b border-stone-200 pb-2">
+        <span class="text-xs font-extrabold text-amber-800 uppercase">Entrega #${idx + 1} • ${sub.marcenaria_nome}</span>
+        <span class="text-xs font-bold text-stone-600">Subtotal: ${Number(sub.subtotal_marcenaria).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
       </div>
       <div class="itens-sub-container space-y-2"></div>
     `;
@@ -1201,7 +1262,7 @@ function renderizarCarrinhoModal(carrinhoData) {
     const containerItens = blocoSub.querySelector(".itens-sub-container");
     sub.itens.forEach((item) => {
       const linhaItem = document.createElement("div");
-      linhaItem.className = "bg-white border border-stone-200 rounded-lg p-2.5 flex items-center justify-between gap-2 text-sm";
+      linhaItem.className = "bg-white border border-stone-200 rounded-xl p-3 flex items-center justify-between gap-2 text-sm";
 
       const dimsTexto = item.altura_cm && item.profundidade_cm
         ? `${item.altura_cm}×${item.largura_cm}×${item.profundidade_cm} cm`
@@ -1210,19 +1271,19 @@ function renderizarCarrinhoModal(carrinhoData) {
       linhaItem.innerHTML = `
         <div>
           <p class="font-bold text-stone-900">${item.nome}</p>
-          <p class="text-xs text-stone-500">${dimsTexto} • ${item.material_escolhido} (x${item.quantidade})</p>
-          <button type="button" class="btn-visualizar-item-carrinho mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-0.5 rounded-md transition">
+          <p class="text-xs text-stone-500 mt-0.5">${dimsTexto} • ${item.material_escolhido} (x${item.quantidade})</p>
+          <button type="button" class="btn-visualizar-item-carrinho mt-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg transition">
             👁 Visualizar produto
           </button>
         </div>
-        <span class="font-bold text-stone-900">${Number(item.preco_unitario).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
+        <span class="font-extrabold text-stone-900">${Number(item.preco_unitario).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
       `;
 
       linhaItem.querySelector(".btn-visualizar-item-carrinho").addEventListener("click", () => {
         const prodCompleto = produtosCache.find((p) => p.id === item.produto_id) || {
           id: item.produto_id,
           nome: item.nome,
-          descricao: "Item personalizado no carrinho.",
+          descricao: "Móvel personalizado no carrinho.",
           material_base: item.material_escolhido,
           imagens_urls: item.imagens_urls || []
         };
@@ -1236,7 +1297,7 @@ function renderizarCarrinhoModal(carrinhoData) {
   });
 
   const qtdMarc = carrinhoData.quantidade_marcenarias;
-  const infoMulti = qtdMarc > 1 ? ` (${qtdMarc} marcenarias = ${qtdMarc} fretes)` : "";
+  const infoMulti = qtdMarc > 1 ? ` (${qtdMarc} oficinas)` : "";
   document.getElementById("carrinho-subtotal").textContent =
     `${Number(carrinhoData.subtotal_geral).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}${infoMulti}`;
 
@@ -1261,7 +1322,7 @@ document.getElementById("btn-gerar-pagamento").addEventListener("click", async (
 
   const data = await res.json();
   if (!res.ok) {
-    alert(data.detail || "Erro ao finalizar checkout.");
+    mostrarToast(data.detail || "Erro ao iniciar pagamento.", "erro");
     return;
   }
 
@@ -1270,10 +1331,16 @@ document.getElementById("btn-gerar-pagamento").addEventListener("click", async (
   document.getElementById("etapa-checkout").classList.add("hidden");
   document.getElementById("etapa-gateway").classList.remove("hidden");
 
-  document.getElementById("gw-tx-id").textContent = `${data.gateway_tx_id} (${data.quantidade_subpedidos} sub-pedido(s))`;
+  document.getElementById("gw-tx-id").textContent = data.gateway_tx_id;
   document.getElementById("gw-valor-total").textContent = Number(data.valor_total).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   document.getElementById("gw-copia-cola").value = data.qr_code_copia_cola;
   document.getElementById("gw-qr-img").src = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(data.qr_code_copia_cola)}`;
+});
+
+document.getElementById("btn-copiar-pix").addEventListener("click", () => {
+  const inputPix = document.getElementById("gw-copia-cola");
+  navigator.clipboard.writeText(inputPix.value);
+  mostrarToast("Código PIX copiado para a área de transferência!");
 });
 
 document.getElementById("btn-simular-webhook").addEventListener("click", async () => {
@@ -1290,13 +1357,13 @@ document.getElementById("btn-simular-webhook").addEventListener("click", async (
 
   const data = await res.json();
   if (!res.ok) {
-    alert(data.detail || "Erro no webhook.");
+    mostrarToast(data.detail || "Erro ao confirmar pagamento.", "erro");
     return;
   }
 
   document.getElementById("etapa-gateway").classList.add("hidden");
   document.getElementById("etapa-sucesso").classList.remove("hidden");
-  document.getElementById("sucesso-msg").textContent = data.mensagem || "Sub-pedidos liberados para produção JIT!";
+  document.getElementById("sucesso-msg").textContent = "Seu pagamento foi confirmado e o pedido já entrou na fila de produção da marcenaria.";
 
   gatewayTxAtual = null;
   document.getElementById("badge-carrinho").textContent = "0";

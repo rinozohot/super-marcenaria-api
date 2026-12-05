@@ -68,26 +68,28 @@ REGRAS DE NEGÓCIO
 
 RN01: O acompanhamento das etapas de produção deve estar disponível ao cliente.
 RN02: A produção de qualquer móvel só pode ser iniciada depois do pagamento.
-RN03: Todo produto cadastrado deve possuir dimensões padrão, material base, imagem e preço inicial.
+RN03: Todo produto cadastrado deve possuir suas dimensões de referência baseadas nas fotografias reais (altura_padrao_cm, largura_padrao_cm e profundidade_padrao_cm), material base, de 1 a 10 imagens (imagens_urls) e preço inicial, servindo como ponto de partida (tamanho Padrão) para o cliente.
 RN04: Um produto pode oferecer opções de materiais e cores, com acréscimos ou descontos específicos.
-RN05: Todo produto deve definir dimensões mínimas e máximas permitidas, bloqueando configurações fora da capacidade fabril.
-RN06: A cidade e o endereço comercial da marcenaria devem estar visíveis para o cliente antes da compra.
+RN05: Todo produto deve definir limites mínimos e máximos independentes para altura, largura e profundidade, além de oferecer predefinições proporcionais (Compacto 85%, Padrão 100% e Amplo 115%) e trava de proporção ergonômica para impedir deformações estruturais ou configurações fora da capacidade fabril.
+RN06: A cidade e o endereço comercial da marcenaria devem estar visíveis para o cliente antes da compra, sem exposição de identificadores internos do banco de dados.
 RN07: O sistema deve revelar separadamente o valor do móvel, adicionais de material, taxas e frete regional.
-RN08: O preço final do item deve ser recalculado automaticamente no servidor sempre que o cliente alterar medidas ou materiais em relação ao padrão.
-RN09: Assinantes ativos do Clube recebem percentual de desconto automático no checkout, opção de parcelamento especial e cashback.
+RN08: O preço final do item deve ser recalculado automaticamente no servidor sempre que o cliente alterar medidas ou materiais em relação ao padrão, aplicando o cálculo híbrido configurado pelo marceneiro (Modo Linear por Taxa/cm com piso mínimo de 70% do preço base ou Modo Volumétrico Proporcional Automático), somado aos acréscimos de materiais opcionais.
+RN09: Assinantes ativos do Clube recebem percentual de desconto automático no checkout (10%), opção de parcelamento especial e cashback.
 RN10: Um cliente pode curtir o mesmo produto apenas uma vez.
 RN11: O sistema deve agrupar ou dividir automaticamente o checkout em sub-pedidos por marcenaria, calculando o frete regional de cada fabricante separadamente.
 RN12: O cliente pode solicitar cancelamento com estorno automático apenas enquanto o pedido estiver em aguardando pagamento ou antes de entrar em fabricação.
+RN13: A geração de visualização 3D via IA deve processar todas as imagens cadastradas do produto (imagens_urls, de 1 a 10 ângulos) com remoção de fundo, armazenando a malha .glb resultante em cache (modelo_3d_url) para evitar reprocessamento e custos duplicados.
+RN14: O marceneiro pode cadastrar cotas técnicas complementares (peças conectivas ou medidas internas) em cada produto, definindo individualmente seus limites (mín/máx) e se o cliente possui permissão para editá-las ou se permanecem estruturalmente fixas.
 
 
 REQUISITOS FUNCIONAIS
 
 RF01: Permitir cadastro, login e gestão de perfil de clientes e marceneiros.
 RF02: Permitir o cadastro de marcenarias com localização, dados de contato e raio de entrega.
-RF03: Permitir que marcenarias cadastrem e editem produtos com medidas mín/máx, materiais, imagem e prazo base.
+RF03: Permitir que marcenarias cadastrem e editem produtos com dimensões padrão (altura, largura e profundidade), limites mín/máx nos 3 eixos, cotas técnicas opcionais, taxa por cm opcional, materiais, galeria de 1 a 10 fotos e prazo base.
 RF04: Exibir catálogo público com filtros por ambiente, material, marcenaria e contagem de vendas/curtidas.
 RF05: Permitir que clientes curtam/favoritem produtos do catálogo.
-RF06: Permitir que o cliente personalize medidas e materiais do móvel, exibindo preço e prazo atualizados em tempo real.
+RF06: Permitir que o cliente personalize medidas nos 3 eixos (via predefinições Compacto, Padrão, Amplo ou ajuste fino com trava de proporção), cotas técnicas editáveis e materiais do móvel, exibindo preço e prazo atualizados em tempo real.
 RF07: Disponibilizar carrinho de compras com cálculo automático de frete regional por cidade/CEP.
 RF08: Processar pagamentos online (PIX/Cartão), validar confirmação via webhook e emitir comprovante ao cliente.
 RF09: Notificar automaticamente a marcenaria responsável assim que um pedido tiver o pagamento aprovado.
@@ -95,9 +97,9 @@ RF10: Permitir que a marcenaria atualize o status do pedido.
 RF11: Permitir que clientes assinem, consultem ou cancelem o plano recorrente do Clube S-Marc, diferenciando contas comuns de assinantes.
 RF12: Disponibilizar canal de contato/atendimento direto entre cliente e marcenaria sobre o pedido ou produto.
 RF13: Permitir que o cliente avalie o produto e a marcenaria exclusivamente após o pedido constar como Entregue.
-RF14: Permitir a criação de uma imagem 3D com a IA através da imagem do produto.
-
-
+RF14: Permitir a reconstrução e visualização de um modelo 3D interativo (360°) a partir das fotografias cadastradas do produto diretamente no navegador.
+RF15: Disponibilizar galeria de fotos multi-ângulo com navegação por miniaturas e modal de inspeção detalhada (ficha técnica, dimensões configuradas, cotas e visão 3D) tanto no catálogo quanto nos itens do carrinho.
+RF16: Exibir no painel do marceneiro o nome fantasia e a cidade da oficina vinculada ao seu perfil, isolando seus produtos e sua fila de produção.
 
 REQUISITOS NÃO FUNCIONAIS
 
@@ -109,32 +111,59 @@ RNF05: A interface deve ser objetiva, com feedback visual imediato no configurad
 RNF06: Senhas devem ser armazenadas com hash criptográfico, rotas protegidas por token (JWT) e webhooks validados por assinatura.
 RNF07: Os dados transacionais devem ser armazenados em banco relacional (PostgreSQL) com integridade referencial.
 RNF08: A API deve expor documentação interativa (OpenAPI/Swagger) para facilitar testes e avaliação técnica no GitHub.
+RNF09: O pipeline de geração 3D deve isolar o móvel do plano de fundo antes da síntese da malha tridimensional, garantindo fidelidade geométrica às fotos enviadas.
+RNF10: Modelos 3D já gerados devem ser armazenados e servidos em cache (modelo_3d_url), garantindo carregamento inferior a 2 segundos nas visualizações subsequentes.
+
+*Fórmulas*
+Modo A — Marceneiro preenche a Taxa por cm (ex.: R$ 4,50 / cm):O sistema calcula a diferença total em centímetros entre as medidas escolhidas pelo cliente ($A, L, P$) e as medidas padrão da foto ($A_0, L_0, P_0$):$$\Delta \text{cm} = (A - A_0) + (L - L_0) + (P - P_0)$$$$\text{Preço} = \text{Preço Base} + (\Delta \text{cm} \times \text{Taxa por cm}) + \text{Adicional Material}$$(Obs.: Se o cliente escolher o tamanho Compacto, $\Delta \text{cm}$ fica negativo e o sistema dá desconto proporcional, respeitando um piso mínimo de 70% do preço base para a marcenaria nunca ter prejuízo).Modo B — Marceneiro deixa em branco (taxa_por_cm = null — Automático):O sistema aplica automaticamente a fórmula volumétrica inteligente baseada nas medidas da foto:$$\text{Fator Volume} = \frac{A \times L \times P}{A_0 \times L_0 \times P_0}$$$$\text{Preço} = \text{Preço Base} \times \left[1 + (\text{Fator Volume} - 1) \times 0,65\right] + \text{Adicional Material}$$Em ambos os modos, se o cliente for assinante do Clube S-Marc, o desconto de 10% é aplicado automaticamente ao final.
+\Delta \text{cm} = (A - A_0) + (L - L_0) + (P - P_0)
+\text{Preço} = \text{Preço Base} + (\Delta \text{cm} \times \text{Taxa por cm}) + \text{Adicional Material}
+
+(Obs.: Se o cliente escolher o tamanho Compacto, $\Delta \text{cm}$ fica negativo e o sistema dá desconto proporcional, respeitando um piso mínimo de 70% do preço base para a marcenaria nunca ter prejuízo).
+
+Modo B — Marceneiro deixa em branco (taxa_por_cm = null — Automático):
+O sistema aplica automaticamente a fórmula volumétrica inteligente baseada nas medidas da foto:
+\text{Fator Volume} = \frac{A \times L \times P}{A_0 \times L_0 \times P_0}
+\text{Preço} = \text{Preço Base} \times \left[1 + (\text{Fator Volume} - 1) \times 0,65\right] + \text{Adicional Material}
+
+Em ambos os modos, se o cliente for assinante do Clube S-Marc, o desconto de 10% é aplicado automaticamente ao final.
+
+
+
 
 
 DIAGRAMA DE CASOS DE USO
 
 O diagrama de casos de uso unificado (S-Marc V2) estrutura-se em quatro atores primários e três atores secundários, consolidando todo o fluxo do sistema em uma única visão integrada:
 
-- Visitante: realiza o cadastro de usuário e visualiza o catálogo público.
-- Cliente Comum (herda de Visitante): realiza login no sistema, curte produtos (restrito a uma curtida por item), personaliza produtos (com extensões <<extend>> para modificar medidas e modificar material), solicita a geração de visualização 3D com IA, assina o Clube S-Marc, utiliza o carrinho de compras, avalia produtos entregues, entra em contato com a marcenaria, solicita cancelamento de pedido (com extensão <<extend>> para processar estorno antes da fabricação) e finaliza a compra. O caso de uso Finalizar Compra aciona obrigatoriamente (<<include>>) a divisão de sub-pedidos por marcenaria e o processamento de pagamentos.
-- Assinante do Clube (herda de Cliente Comum): além de todas as ações do cliente comum, utiliza os benefícios exclusivos do clube e pode cancelar a assinatura.
-- Marceneiro/Administrador: realiza login, cadastra a marcenaria, recebe notificações de novos pedidos e cadastra/edita produtos — fluxo que inclui obrigatoriamente (<<include>>) o preenchimento do material base, definição das medidas mínimas/máximas, definição do prazo de entrega base e o anexo da imagem do produto.
+- Visitante: realiza o cadastro de usuário, visualiza o catálogo público, inspeciona a galeria de fotos multi-ângulo e fichas técnicas dos produtos e solicita a visualização 3D interativa.
+- Cliente Comum (herda de Visitante): realiza login no sistema, curte produtos (restrito a uma curtida por item), personaliza produtos (com extensões <<extend>> para selecionar predefinições Compacto/Padrão/Amplo, ajustar medidas nos 3 eixos e cotas técnicas, e modificar material), solicita a visualização 3D interativa, assina o Clube S-Marc, utiliza o carrinho de compras (com extensão <<extend>> para inspecionar visualmente o item configurado com galeria e 3D), avalia produtos entregues, entra em contato com a marcenaria, solicita cancelamento de pedido (com extensão <<extend>> para processar estorno antes da fabricação) e finaliza a compra. O caso de uso Finalizar Compra aciona obrigatoriamente (<<include>>) a divisão de sub-pedidos por marcenaria e o processamento de pagamentos.
+- Assinante do Clube (herda de Cliente Comum): além de todas as ações do cliente comum, utiliza os benefícios exclusivos do clube (desconto automático de 10%) e pode cancelar a assinatura.
+- Marceneiro/Administrador: realiza login, cadastra a marcenaria, recebe notificações de novos pedidos, acompanha a fila de produção JIT e cadastra/edita produtos — fluxo que inclui obrigatoriamente (<<include>>) o preenchimento do material base, definição das dimensões padrão e limites mín/máx nos 3 eixos, definição do prazo de entrega base e o upload de 1 a 10 fotos do produto, além de extensões (<<extend>>) para configurar cotas técnicas adicionais e taxa linear por centímetro.
 - Gateway de Pagamento (Ator Secundário): processa pagamentos (com <<include>> para emitir comprovante e notificar a marcenaria) e executa o estorno em casos de cancelamento elegíveis.
 - Serviço de Atendimento (Ator Secundário): disponibiliza o canal de contato direto entre cliente e marcenaria e dispara notificações automáticas de pedidos.
-- API de IA Generativa / 3D (Ator Secundário): processa a imagem do móvel enviada pelo cliente para gerar a visualização tridimensional (3D).
+- API de IA Generativa / 3D (Ator Secundário): processa a galeria de imagens do móvel cadastrada pela marcenaria para gerar e armazenar em cache o modelo tridimensional (.glb).
 
 
 DIAGRAMA DE CLASSES
 
-O diagrama de classes da S-Marc V2 modela a arquitetura multi-tenant e as regras transacionais do banco de dados por meio de dez classes principais:
+O diagrama de classes da S-Marc V2 modela a arquitetura multi-tenant, as entidades persistidas no PostgreSQL e os serviços de domínio por meio de dez classes de entidade, duas classes de serviço (<<Service>>) e um objeto de valor estruturado (<<ValueObject>>):
 
-- Marcenaria (cadastrarMarcenaria, calcularFreteRegional): armazena dados cadastrais, cidade e raio operacional; possui 0..* Produtos, recebe 0..* Pedidos e pode estar vinculada a 0..* Usuários do perfil marceneiro.
-- Usuario (cadastrar, login, validarDados): gerencia autenticação e perfil (CLIENTE ou MARCENEIRO); pode possuir 0..* AssinaturasClube, realizar 0..* Pedidos, registrar 0..* Avaliações e efetuar 0..* CurtidasProduto.
+ENTIDADES PERSISTIDAS (POSTGRESQL):
+
+- Marcenaria (cadastrarMarcenaria, obterDadosPublicos, calcularFreteRegional): armazena dados cadastrais, nome fantasia, cidade e raio operacional; possui 0..* Produtos, recebe 0..* Pedidos e pode estar vinculada a 0..* Usuários do perfil marceneiro.
+- Usuario (cadastrar, login, validarDados): gerencia autenticação e perfil (CLIENTE ou MARCENEIRO); pode possuir 0..1 AssinaturaClube, realizar 0..* Pedidos, registrar 0..* Avaliações e efetuar 0..* CurtidasProduto.
 - AssinaturaClube (assinar, cancelar, aplicarDesconto): controla o plano recorrente, status (ATIVA ou CANCELADA) e data de renovação vinculada a 1 Usuário.
-- Produto (cadastrarProduto, editarProduto, calcularPrecoParametrico, gerarModelo3D): pertence a 1 Marcenaria e registra dimensões mínimas/máximas, preço base, materiais, imagem obrigatória (imagem_url), modelo 3D gerado por IA (modelo_3d_url) e contador de curtidas; relaciona-se com 0..* Avaliações, 0..* CurtidasProduto e 0..* ItensPedido.
+- Produto (cadastrarProduto, editarProduto, gerarPredefinicoesTamanho, validarDimensoes3D, gerarModelo3D): pertence a 1 Marcenaria e registra dimensões padrão e limites mínimos/máximos nos 3 eixos (altura, largura e profundidade), cotas técnicas adicionais (medidas_adicionais em JSON), taxa opcional por centímetro (taxa_por_cm), preço base, materiais, galeria de imagens (imagens_urls de 1 a 10 fotos), modelo 3D em cache (modelo_3d_url) e contador de curtidas; relaciona-se com 0..* Avaliações, 0..* CurtidasProduto e 0..* ItensPedido.
 - CurtidaProduto (registrarCurtida, validarCurtidaUnica): entidade associativa entre 1 Usuario e 1 Produto que garante a restrição de unicidade (um cliente pode curtir o mesmo produto apenas uma vez).
 - Pedido (adicionarItem, dividirSubPedidosPorMarcenaria, finalizarCompra, atualizarStatusJIT, solicitarCancelamento): realizado por 1 Usuario e direcionado a 1 Marcenaria; utiliza grupo_checkout_id para agrupar sub-pedidos divididos por fabricante, controla o ciclo de produção (CARRINHO, AGUARDANDO_PAGAMENTO, PAGO, EM_FABRICACAO, EM_ROTA, ENTREGUE, CANCELADO) e contém 1..* ItensPedido.
-- ItemPedido (calcularSubtotal): referencia 1 Produto e armazena as dimensões personalizadas (altura, largura, profundidade), acabamento escolhido, quantidade e preço unitário calculado no servidor.
+- ItemPedido (validarMedidasAdicionais, calcularSubtotal, obterResumoConfiguracao): referencia 1 Produto e armazena as dimensões personalizadas nos 3 eixos (altura_cm, largura_cm, profundidade_cm), cotas técnicas escolhidas (medidas_adicionais em JSON), acabamento escolhido, quantidade e preço unitário calculado no servidor.
 - Pagamento (gerarCobranca, processarWebhook, emitirComprovante, processarEstorno): vinculado a 1 Pedido; gerencia a transação (PIX ou CARTAO), código QR, status (PENDENTE, APROVADO, RECUSADO, ESTORNADO) e dispara 1 Notificação após aprovação.
 - Notificacao (notificarMarcenaria, enviarStatusCliente): gerencia disparos via WHATSAPP ou EMAIL acionados pela aprovação de um Pagamento ou pela mudança de status_jit de um Pedido (dependência <<muda status_jit>>).
 - Avaliacao (registrarAvaliacao): registra nota (1 a 5), comentário e data, vinculada a 1 Usuario e 1 Produto após a conclusão da entrega.
+
+CLASSES DE SERVIÇO E ESTRUTURAS DE DOMÍNIO (SEM TABELA PRÓPRIA NO BANCO):
+
+- ServicoPrecificacao <<Service>> (calcularPrecoParametrico, calcularModoLinearPorCm, calcularModoVolumetrico, validarMedidasAdicionais): classe de regra de negócio acionada por Produto e ItemPedido para validar intervalos fabris, aplicar o cálculo híbrido (linear por cm ou volumétrico proporcional com piso de 70%) e aplicar o desconto de 10% do Clube S-Marc.
+- ServicoReconstrucao3D <<Service>> (gerarOuObterModelo3D, removerFundoBranco, criarPlanoTexturizado, gerarMovelSilhuetaMultiview): classe de processamento geométrico acionada por Produto que isola o móvel do fundo nas fotografias cadastradas (imagens_urls), sintetiza a malha tridimensional (.glb) e gerencia o cache em disco (modelo_3d_url).
+- CotaTecnica <<ValueObject>>: estrutura tipada serializada nas colunas JSON medidas_adicionais de Produto (nome, padrao_cm, min_cm, max_cm, editavel) e de ItemPedido (nome, valor_cm), representando peças internas ou conectivas configuráveis.
